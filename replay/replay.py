@@ -1,12 +1,13 @@
-"""Stage 1: delayed replay. Shows the camera feed N seconds late (side by side with live, optionally)."""
+"""Stage 1: delayed replay. Shows the camera feed N seconds late."""
+
 import argparse
-import collections
 import time
 
 import cv2
+from delay_buffer import DelayBuffer
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--camera", default="0", help="device index or video file path")
     p.add_argument("--delay", type=float, default=10.0, help="seconds of delay")
@@ -24,7 +25,7 @@ def main():
     if not cap.isOpened():
         raise SystemExit("Cannot open camera/video")
 
-    buf = collections.deque()  # (timestamp, frame)
+    buf = DelayBuffer(args.delay)
     mode = "d"
     cv2.namedWindow("pool", cv2.WINDOW_NORMAL)
     while True:
@@ -32,19 +33,17 @@ def main():
         if not ok:
             break
         now = time.time()
-        buf.append((now, frame))
-        # drop frames older than needed, keep the oldest one that is >= delay old
-        while len(buf) > 1 and buf[1][0] <= now - args.delay:
-            buf.popleft()
+        buf.push(now, frame)
 
-        delayed_ready = buf[0][0] <= now - args.delay
-        if mode == "d" and delayed_ready:
-            shown = buf[0][1].copy()
-            cv2.putText(shown, f"REPLAY -{args.delay:.0f}s", (20, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 200, 255), 2)
+        delayed = buf.delayed(now)
+        if mode == "d" and delayed is not None:
+            shown = delayed.copy()
+            cv2.putText(
+                shown, f"REPLAY -{args.delay:.0f}s", (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 200, 255), 2
+            )
         else:
             shown = frame.copy()
-            label = "LIVE" if mode == "l" else f"buffering {now - buf[0][0]:.0f}/{args.delay:.0f}s"
+            label = "LIVE" if mode == "l" else f"buffering {buf.buffered_seconds(now):.0f}/{args.delay:.0f}s"
             cv2.putText(shown, label, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
         cv2.imshow("pool", shown)
 
