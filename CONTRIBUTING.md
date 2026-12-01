@@ -36,3 +36,24 @@ scripts/setup-hooks.sh        # or: git config core.hooksPath .githooks
 ```
 The local hooks (block commits on `main`, check commit message format) are a convenience.
 GitHub branch protection is the real enforcement.
+
+## This repository is public: nothing sensitive goes in
+Everything here, including history, PRs, comments and issues, is visible to the whole internet and cannot
+be reliably taken back. **Never commit or paste:**
+- Passwords, API keys, tokens, private keys, `.env` files, Wi-Fi or router credentials
+- Company-internal information: internal URLs, customer, product or project details, internal chat content
+- Personal data: work or private email addresses, phone numbers, home addresses, photos or video of
+  people who haven't agreed to it. Refer to teammates by first name only, and only if they're fine with it.
+- Network details of the office (IP addresses, hostnames, camera or router logins)
+- Anything covered by an NDA
+
+Use a git-ignored `.env`/config file for settings and commit only an `.env.example` with fake values.
+Set your commit email to your GitHub noreply address:
+`git config user.email "<id>+<username>@users.noreply.github.com"`.
+
+**Enforcement:** the pre-commit hook and CI (`sensitive-data` check) scan for keys, tokens, passwords and
+email addresses. Put your own extra patterns (company domain, internal names) in a local, git-ignored
+`.sensitive-patterns` file. GitHub secret scanning and push protection are enabled on the repo.
+
+**If something sensitive gets in:** tell the maintainer straight away and **revoke/change the secret first**.
+Removing it from a later commit is not enough, because it stays in history.

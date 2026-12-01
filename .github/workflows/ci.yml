@@ -28,3 +28,10 @@ jobs:
           python-version: "3.12"
       - name: Syntax check
         run: python -m compileall -q .
+
+  sensitive-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan for sensitive data
+        run: sh scripts/check-sensitive.sh all

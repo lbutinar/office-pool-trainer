@@ -4,3 +4,4 @@ if [ "$branch" = "main" ]; then
   echo "Don't commit on main. Create a branch: git switch -c feat/<description>. See CONTRIBUTING.md"
   exit 1
 fi
+sh "$(git rev-parse --show-toplevel)/scripts/check-sensitive.sh" staged || exit 1
