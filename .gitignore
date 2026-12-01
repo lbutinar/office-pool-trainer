@@ -3,3 +3,7 @@ __pycache__/
 .venv/
 *.mp4
 *.avi
+.sensitive-patterns
+.env
+*.pem
+*.key
