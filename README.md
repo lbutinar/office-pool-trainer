@@ -66,13 +66,13 @@ and tell us what works, and give us a hand with the cabling through the ceiling.
 
 ## Running the replay prototype
 ```
-pip install opencv-python
+pip install -r requirements.txt
 python replay/replay.py --camera 0 --delay 10
 ```
 Keys: `q` quit, `l` live view, `d` delayed view. You can pass a video file instead of a camera index.
 
 ## Contributing
-All changes go through pull requests, never straight to `main`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+All changes go through pull requests, never straight to `main`. [CONTRIBUTING.md](CONTRIBUTING.md) covers the git workflow, code standards, testing, docs, changelog and reviews. Ideas and bugs go in [Issues](../../issues).
 
 ## License
 MIT, see [LICENSE](LICENSE).

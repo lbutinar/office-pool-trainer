@@ -1,9 +1,10 @@
-# Git workflow
+# Contributing
 
 One rule: **nobody commits directly to `main`.** Everything goes through a pull request. This is enforced
 on GitHub (branch protection), so it applies to everyone, every time.
 
 ## Day to day
+0. Check there is an issue for it (or open one for anything non-trivial).
 1. `git switch main && git pull`
 2. Branch from `main`: `git switch -c <type>/<short-description>`
    (e.g. `feat/drill-library`, `fix/replay-buffer-drift`)
@@ -32,10 +33,55 @@ Use the same types as branches. Put the "why" in the body.
 
 ## One-time setup after cloning
 ```
+pip install -r requirements-dev.txt
+```
+```
 scripts/setup-hooks.sh        # or: git config core.hooksPath .githooks
 ```
 The local hooks (block commits on `main`, check commit message format) are a convenience.
 GitHub branch protection is the real enforcement.
+
+## Ideas, bugs and decisions
+- **Ideas and bugs live in GitHub Issues**, not in chat. Use the templates. Chat ideas get an issue so they don't get lost.
+- Before you build something big (a new stage, a new dependency, a hardware choice), open an issue or a short
+  decision record (`docs/decisions/`) and agree on the approach first.
+- Reference the issue in the PR (`Closes #12`).
+
+## Code standards (Python)
+- Python 3.10+. Setup: `pip install -r requirements-dev.txt`.
+- **Format and lint with ruff**: `ruff format .` and `ruff check .`. CI fails if either complains. Config is in `pyproject.toml`.
+- Type hints on new functions. Short docstring on every module and every non-obvious function.
+- Keep logic out of scripts: put it in small importable modules (like `replay/delay_buffer.py`) so it can be tested; scripts only wire things together.
+- Hardware, camera index, paths, delays and thresholds are **arguments or config, never hard-coded**.
+- Add new dependencies to `requirements.txt` (runtime) or `requirements-dev.txt` (tooling), with a reason in the PR.
+  Prefer few, well-known libraries.
+- No commented-out code, no stray `print` debugging, no large binary files in git.
+
+## Testing
+- Anything with logic gets a test in `tests/` (`pytest`). Bug fix = a test that fails before the fix.
+- Code that needs the real camera or table can't run in CI: keep it thin, and describe your manual test in the PR
+  (for example "ran on a 20 s clip, replay appeared after 10 s").
+- Run `ruff check . && ruff format --check . && pytest` before pushing. CI runs the same.
+
+## Documentation
+- **A change in behaviour, setup or usage updates the docs in the same PR** (README, this file, or `docs/`).
+- The README stays the front page: what it is, how to run it, what's next. Detail goes in `docs/`.
+- Write for a teammate who has never seen the code. Short sentences, concrete commands, no internal jargon.
+- Notable decisions get a record in `docs/decisions/` (see the template there): what we chose, why, what we rejected.
+
+## Changes and releases
+- User-visible changes get a line in `CHANGELOG.md` under **Unreleased** (Added / Changed / Fixed), in the same PR.
+  Pure refactors, tests and CI changes don't need one.
+- Versioning is `MAJOR.MINOR.PATCH` in `pyproject.toml`. When a stage is usable on the real table, tag a release
+  (`v0.1.0`) and move the Unreleased notes under it.
+
+## Reviews and "done"
+Review for, in order: does it do what the PR says, is it safe (nothing sensitive, nothing that breaks the table
+setup), is it tested, is it readable, does the doc match. Be kind and specific; suggest, don't demand style nitpicks
+that ruff would catch. Reply to reviews within a working day.
+
+A PR is **done** when: CI is green, it's approved, tests and docs and changelog are updated, and you can say how you tested it.
+The author merges (squash) after approval.
 
 ## This repository is public: nothing sensitive goes in
 Everything here, including history, PRs, comments and issues, is visible to the whole internet and cannot
