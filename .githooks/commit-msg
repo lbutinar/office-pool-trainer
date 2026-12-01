@@ -1,0 +1,9 @@
+#!/bin/sh
+# Enforce "<type>: summary" on commit messages (merge/revert/fixup commits are allowed).
+msg=$(head -n1 "$1")
+case "$msg" in Merge*|Revert*|fixup!*|squash!*) exit 0;; esac
+if ! printf '%s' "$msg" | grep -Eq '^(feat|fix|docs|chore|refactor|test)(\([a-z0-9-]+\))?: .{3,}'; then
+  echo "Commit message must look like: 'feat: add drill library'"
+  echo "Types: feat, fix, docs, chore, refactor, test. See CONTRIBUTING.md"
+  exit 1
+fi

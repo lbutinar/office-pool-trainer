@@ -1,0 +1,6 @@
+#!/bin/sh
+branch=$(git symbolic-ref --short HEAD 2>/dev/null)
+if [ "$branch" = "main" ]; then
+  echo "Don't commit on main. Create a branch: git switch -c feat/<description>. See CONTRIBUTING.md"
+  exit 1
+fi

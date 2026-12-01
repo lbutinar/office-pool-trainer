@@ -39,3 +39,6 @@ pip install opencv-python
 python replay/replay.py --camera 0 --delay 10
 ```
 Keys: `q` quit, `l` live view, `d` delayed view.
+
+## Contributing
+All changes go through pull requests, never straight to `main`. See [CONTRIBUTING.md](CONTRIBUTING.md).
