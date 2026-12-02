@@ -37,3 +37,11 @@ def test_clear_starts_buffering_again():
     b.clear()
     b.push(5.0, 5)
     assert b.delayed(5.5) is None
+
+
+def test_newest():
+    buf = DelayBuffer(1.0)
+    assert buf.newest() is None
+    buf.push(0.0, "a")
+    buf.push(0.5, "b")
+    assert buf.newest() == "b"

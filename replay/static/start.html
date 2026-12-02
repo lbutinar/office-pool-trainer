@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  First page of the table screen's browser (Edge in kiosk mode, see scripts/install-app-task.ps1). It is
+  opened as a local file because the app may still be starting at logon: it waits until the app answers,
+  then opens the screen. Optional ?server=http://localhost:8000
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pool trainer</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; cursor: none; }
+    body { display: flex; align-items: center; justify-content: center; }
+    p { color: rgb(150 150 150); font: 600 3.6vh "Segoe UI", system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <p>Starting the pool trainer…</p>
+  <script>
+    "use strict";
+    const server = new URLSearchParams(location.search).get("server") || "http://localhost:8000";
+    // An image load works across origins from a local file, unlike reading a fetch response.
+    function tryServer() {
+      const probe = new Image();
+      probe.onload = () => location.replace(`${server}/screen`);
+      probe.onerror = () => setTimeout(tryServer, 1000);
+      probe.src = `${server}/static/favicon.svg?t=${Date.now()}`;
+    }
+    tryServer();
+  </script>
+</body>
+</html>

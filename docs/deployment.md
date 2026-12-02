@@ -5,7 +5,7 @@ Every merge to `main` updates the app on the table PC and restarts it. No one ha
 ```
 merge to main -> GitHub runs .github/workflows/deploy.yml
               -> the runner on the table PC runs scripts/deploy.ps1
-              -> app files are replaced and the replay app restarts
+              -> app files are replaced and the app restarts; the screen reconnects
 ```
 
 ## What is where on the PC
@@ -15,20 +15,28 @@ merge to main -> GitHub runs .github/workflows/deploy.yml
 | `C:\apps\office-pool-trainer\.venv` | Python environment |
 | `C:\apps\office-pool-trainer\config` | Local settings for this PC. Never touched by a deploy, never in git |
 | `C:\apps\office-pool-trainer\deployed-version.txt` | Commit that is running now |
+| `C:\apps\office-pool-trainer\logs\web.log` | The app's log: cameras connecting, frame rates, errors (kept to about 4 MB) |
+| `C:\apps\office-pool-trainer\edge-profile` | The screen browser's own Edge profile |
 
 The folder is the `-AppDir` argument of both scripts, so it can be changed.
 
 ## One-time setup (on the table PC)
 
 1. Install **Git** and **Python 3.12** (with the `py` launcher) for the account that will run the runner.
-2. Create the app task. It starts the replay app at logon, in the logged-in user's session so the
-   window appears on the screen:
+2. Create the app tasks. They start at logon, in the logged-in user's session so the screen appears on the
+   monitor:
    ```
    powershell -ExecutionPolicy Bypass -File scripts\install-app-task.ps1 -Camera 0 -Delay 10
    ```
-   The app starts in full screen. Add `-Stroke <phone stream URL>` for the stroke camera and
-   `-ExtraArgs '--rotate 180'` for any other `replay.py` option. Run the script again to change them.
-   The phone's address stays in the task on this PC; never put it in the repo.
+   This registers two tasks: `OfficePoolTrainer` runs the app (`replay\web.py`, no console window), and
+   `OfficePoolTrainerScreen` opens Microsoft Edge in kiosk mode (full screen, no address bar) on the screen
+   page. Edge first shows *Starting the pool trainer…* and opens the screen as soon as the app answers.
+   Add `-Stroke <phone stream URL>` for the stroke camera and `-ExtraArgs '--rotate 180'` for any other
+   option. Run the script again to change them. The phone's address stays in the task on this PC; never put
+   it in the repo. To start now instead of at the next logon, run the command the script prints.
+
+   To go back to the old OpenCV window, add `-Screen window`; that also removes the Edge task. Close a kiosk
+   window with `Alt+F4`.
 3. Install the runner. On GitHub open *Settings > Actions > Runners > New self-hosted runner* (Windows) and
    follow the download steps. Then, in the runner folder (for example `C:\actions-runner`):
    ```
@@ -36,7 +44,7 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    ```
    The registration token is shown on that GitHub page and works once. Never put it in the repo.
    Run the service as the same user as step 2, so the deploy can restart that user's task and find Python.
-4. Set the PC to **log in automatically** and to start on its own after a power cut. The replay window needs a
+4. Set the PC to **log in automatically** and to start on its own after a power cut. The screen needs a
    logged-in desktop.
 5. Check *Settings > Actions > Runners*: the runner shows as **Idle**. Merge any PR and watch the *Deploy* run.
 
@@ -55,5 +63,8 @@ means commands on the table PC. So:
 ## If a deploy fails
 Open the failed *Deploy* run on GitHub for the log. The workflow runs the script with
 `-ExecutionPolicy Bypass`, so the PC's PowerShell execution policy does not need to change. The old app files stay in place if the dependency install fails.
+If the screen stays on *Starting the pool trainer…* or *Reconnecting…*, the app is not running: look at
+`logs\web.log`. If someone closed the Edge window, run `Start-ScheduledTask OfficePoolTrainerScreen` (or log
+off and on).
 To deploy by hand from a clone of the repo, run `scripts\deploy.ps1`. To stop auto-deploys, disable the *Deploy*
 workflow in the Actions tab or stop the runner service.

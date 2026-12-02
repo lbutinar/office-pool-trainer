@@ -3,6 +3,11 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Web screen (`replay/web.py`): the same replay as a web page at `/screen`, shown full screen by Edge in
+  kiosk mode on the table PC. It reconnects and reloads by itself after every deploy. The first step of stage 2.
+- `install-app-task.ps1` sets up the web screen by default (the app without a console window, plus an Edge
+  task at logon); `-Screen window` goes back to the OpenCV window.
+- The web app logs to `logs\web.log` on the table PC (`--log-file`).
 - Stage 1 prototype: delayed replay of a camera or video file (`replay/replay.py`).
 - Second camera for the stroke (`--stroke`), shown next to the table, for example a phone stream.
 - Live picture in the corner during the replay, and a countdown until the replay starts.

@@ -25,6 +25,10 @@ class DelayBuffer:
             return self._frames[0][1]
         return None
 
+    def newest(self):
+        """The frame pushed last, or None when empty."""
+        return self._frames[-1][1] if self._frames else None
+
     def buffered_seconds(self, now: float) -> float:
         return now - self._frames[0][0] if self._frames else 0.0
 

@@ -68,3 +68,10 @@ def decode(item: Frame | bytes) -> Frame:
     if frame is None:
         raise ValueError("JPEG decoding failed")
     return frame
+
+
+def as_jpeg(item: Frame | bytes, quality: int = 85) -> bytes:
+    """A buffered frame (see `encode`) as JPEG bytes: as it is if already compressed, else compressed now."""
+    if isinstance(item, bytes):
+        return item
+    return encode(item, max(1, quality))  # type: ignore[return-value]

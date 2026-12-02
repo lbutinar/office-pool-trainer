@@ -1,46 +1,94 @@
 <#
 .SYNOPSIS
-  One-time setup: registers the scheduled task that runs the replay app on the table PC.
+  One-time setup: registers the scheduled tasks that run the app and its screen on the table PC.
 
 .DESCRIPTION
-  The task starts when the current user logs on and runs in that user's desktop session, so the replay
-  window shows on the screen. (A Windows service, which the GitHub runner is, cannot show windows.)
-  deploy.ps1 stops and starts this task on every deploy. Run again to change the cameras or delay.
-  The app starts in full screen.
+  The tasks start when the current user logs on and run in that user's desktop session, so the screen
+  shows on the monitor. (A Windows service, which the GitHub runner is, cannot show windows.)
+  deploy.ps1 stops and starts the app task on every deploy. Run again to change the cameras or delay.
 
+  -Screen web (default): the app task runs replay\web.py without a console window, logging to
+  logs\web.log, and a second task (<TaskName>Screen) opens Microsoft Edge in kiosk mode on the screen
+  page. Edge opens a local start page first, which waits until the app answers. Edge stays open across
+  deploys: the page reconnects and reloads by itself.
+
+  -Screen window: the old OpenCV window (replay\replay.py, full screen). The Edge task is removed.
+
+.PARAMETER Screen
+  'web' (default) or 'window', see above.
 .PARAMETER Camera
-  Table camera: index, stream URL, video file path or 'test', passed to replay.py --camera.
+  Table camera: index, stream URL, video file path or 'test', passed as --camera.
 .PARAMETER Stroke
-  Optional stroke camera (phone stream URL or index), passed to replay.py --stroke. Empty = none.
+  Optional stroke camera (phone stream URL or index), passed as --stroke. Empty = none.
 .PARAMETER Delay
-  Replay delay in seconds, passed to replay.py --delay.
+  Replay delay in seconds, passed as --delay.
+.PARAMETER Port
+  Port of the web app (web screen only).
 .PARAMETER ExtraArgs
-  Any other replay.py options, for example '--rotate 180 --crop 100,0,1080,720'.
+  Any other options of web.py or replay.py, for example '--rotate 180 --crop 100,0,1080,720'.
+.PARAMETER Browser
+  Path of msedge.exe (web screen only).
 #>
 param(
     [string]$AppDir = 'C:\apps\office-pool-trainer',
     [string]$TaskName = 'OfficePoolTrainer',
+    [ValidateSet('web', 'window')]
+    [string]$Screen = 'web',
     [string]$Camera = '0',
     [string]$Stroke = '',
     [int]$Delay = 10,
-    [string]$ExtraArgs = ''
+    [int]$Port = 8000,
+    [string]$ExtraArgs = '',
+    [string]$Browser = (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe')
 )
 
 $ErrorActionPreference = 'Stop'
-$python = Join-Path $AppDir '.venv\Scripts\python.exe'
-$script = Join-Path $AppDir 'app\replay\replay.py'
+$app = Join-Path $AppDir 'app'
+$screenTask = "${TaskName}Screen"
+$user = "$env:USERDOMAIN\$env:USERNAME"
 
-$arguments = '"{0}" --camera "{1}" --delay {2} --fullscreen' -f $script, $Camera, $Delay
-if ($Stroke) { $arguments += ' --stroke "{0}"' -f $Stroke }
+$cameraArgs = '--camera "{0}" --delay {1}' -f $Camera, $Delay
+if ($Stroke) { $cameraArgs += ' --stroke "{0}"' -f $Stroke }
+
+if ($Screen -eq 'web') {
+    # pythonw: no console window popping up over the screen when a deploy restarts the app.
+    $python = Join-Path $AppDir '.venv\Scripts\pythonw.exe'
+    $log = Join-Path $AppDir 'logs\web.log'
+    $arguments = '"{0}" {1} --port {2} --log-file "{3}"' -f (Join-Path $app 'replay\web.py'), $cameraArgs, $Port, $log
+} else {
+    $python = Join-Path $AppDir '.venv\Scripts\python.exe'
+    $arguments = '"{0}" {1} --fullscreen' -f (Join-Path $app 'replay\replay.py'), $cameraArgs
+}
 if ($ExtraArgs) { $arguments += " $ExtraArgs" }
 
-$action = New-ScheduledTaskAction -Execute $python -Argument $arguments `
-    -WorkingDirectory (Join-Path $AppDir 'app')
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
+$action = New-ScheduledTaskAction -Execute $python -Argument $arguments -WorkingDirectory $app
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal `
     -Settings $settings -Force | Out-Null
-Write-Host "Task '$TaskName' registered. It starts at logon and is restarted by every deploy."
+Write-Host "Task '$TaskName' registered ($Screen screen). It starts at logon and is restarted by every deploy."
+
+if ($Screen -eq 'web') {
+    if (-not (Test-Path $Browser)) { throw "Edge not found at $Browser. Pass -Browser <path to msedge.exe>." }
+    $startPage = 'file:///' + ((Join-Path $app 'replay\static\start.html') -replace '\\', '/')
+    $url = '{0}?server=http://localhost:{1}' -f $startPage, $Port
+    # Its own profile, so the kiosk never mixes with someone's normal Edge windows and opens no first-run pages.
+    $profileDir = Join-Path $AppDir 'edge-profile'
+    $edgeArgs = '--kiosk "{0}" --edge-kiosk-type=fullscreen --no-first-run --user-data-dir="{1}"' -f $url, $profileDir
+    $edge = New-ScheduledTaskAction -Execute $Browser -Argument $edgeArgs
+    $edgeSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+        -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask -TaskName $screenTask -Action $edge -Trigger $trigger -Principal $principal `
+        -Settings $edgeSettings -Force | Out-Null
+    Write-Host "Task '$screenTask' registered. It opens the screen in Edge at logon."
+} elseif (Get-ScheduledTask -TaskName $screenTask -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $screenTask -Confirm:$false
+    Write-Host "Task '$screenTask' removed."
+}
+
+$now = "Stop-ScheduledTask $TaskName; Start-ScheduledTask $TaskName"
+if ($Screen -eq 'web') { $now += "; Start-ScheduledTask $screenTask" }
+Write-Host "To switch now without logging off, run: $now"

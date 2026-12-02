@@ -1,0 +1,114 @@
+/* Table screen. Sizes are in vh so the screen looks the same on any monitor. Colours match screen.py. */
+:root {
+  --bg: #000;
+  --replay: rgb(255 170 0);
+  --live: rgb(60 220 60);
+  --muted: rgb(150 150 150);
+  --label-bg: rgb(0 0 0 / 0.85);
+  --gap: 0.25vw;
+  --text: 2.6vh;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  cursor: none; /* nobody uses a mouse at the table */
+}
+
+#screen {
+  display: flex;
+  gap: var(--gap);
+  width: 100vw;
+  height: 100vh;
+}
+
+.panel {
+  position: relative;
+  min-width: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+/* With a stroke camera the table gets two thirds of the width; without one, all of it. */
+#main { flex: 2; }
+#side { flex: 1; }
+#side[hidden] { display: none; }
+
+.panel > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.panel > img:not([src]) { visibility: hidden; }
+
+.caption {
+  position: absolute;
+  top: 2vh;
+  left: 2vh;
+  margin: 0;
+  padding: 0.8vh 1.2vh;
+  background: var(--label-bg);
+  font-size: var(--text);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: pre;
+  color: var(--muted);
+}
+
+.caption:empty { display: none; }
+
+.message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  font-size: calc(var(--text) * 1.4);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.message:empty { display: none; }
+
+[data-color="replay"] { color: var(--replay); }
+[data-color="live"] { color: var(--live); }
+
+/* Live picture in the bottom-right corner of the main view while the replay runs. */
+#inset {
+  position: absolute;
+  right: 1.7vh;
+  bottom: 1.7vh;
+  width: 28%;
+  aspect-ratio: 16 / 9;
+  border: 0.3vh solid var(--live);
+}
+
+#inset[hidden] { display: none; }
+
+#inset .caption {
+  top: 1vh;
+  left: 1vh;
+  font-size: calc(var(--text) * 0.7);
+}
+
+#offline {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: calc(var(--text) * 1.4);
+}
+
+#offline[hidden] { display: none; }

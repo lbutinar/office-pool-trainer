@@ -62,20 +62,26 @@ issue with the *Idea / feature* template.
 ## Running the replay
 ```
 pip install -r requirements.txt
-python replay/replay.py --camera 0 --delay 10
+python replay/web.py --camera 0 --delay 10
 ```
-The screen shows the table about 10 seconds late, with a small live picture in the corner so you can line
-up the next shot. Until 10 seconds have been recorded it shows the live picture and counts down.
+Then open http://localhost:8000/screen (on the table PC, Edge opens it full screen by itself, see
+[docs/deployment.md](docs/deployment.md)). The screen shows the table about 10 seconds late, with a small live
+picture in the corner so you can line up the next shot. Until 10 seconds have been recorded it shows the live
+picture and counts down.
 
 No camera yet? You don't need one:
 ```
-python replay/replay.py --camera test --delay 5
+python replay/web.py --camera test --delay 5
 ```
 `test` is a generated table with a moving ball and a clock: compare the clock in the replay with the one in
 the live corner to see the delay. You can also pass a video file (`--camera clip.mp4`); it plays in real
 time and loops, as if a camera were filming it.
 
-Useful options (all in `python replay/replay.py --help`):
+`replay/replay.py` is the first version of the same screen, drawn in its own window instead of a browser. It
+takes the same camera options plus `--fullscreen` and `--screen 1920x1080`, and stays until the web screen has
+proven itself at the table.
+
+Useful options (all in `python replay/web.py --help`):
 
 | Option | What it does |
 |---|---|
@@ -84,13 +90,14 @@ Useful options (all in `python replay/replay.py --help`):
 | `--delay` | Seconds of delay (default 10) |
 | `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
 | `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
-| `--fullscreen`, `--screen 1920x1080` | Full screen, and the screen size to draw for |
+| `--host`, `--port` | Where the web screen listens (default `127.0.0.1:8000`, this PC only) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
-Keys: `q` or `Esc` quit, `d` replay, `l` live, `i` live corner on/off, `f` full screen on/off.
+Keys on the screen: `d` replay, `l` live, `i` live corner on/off, `f` full screen on/off.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
-itself when the camera comes back. Keep the phone's address out of git: it belongs only in the task on the
+itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and
+then reloads by itself. Keep the phone's address out of git: it belongs only in the task on the
 table PC (see [docs/deployment.md](docs/deployment.md)).
 
 ## Deployment
