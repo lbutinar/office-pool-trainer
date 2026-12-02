@@ -50,6 +50,7 @@ means commands on the table PC. So:
 - The runner needs no secrets. Do not add any to the repo or the workflow.
 
 ## If a deploy fails
-Open the failed *Deploy* run on GitHub for the log. The old app files stay in place if the dependency install fails.
+Open the failed *Deploy* run on GitHub for the log. The workflow runs the script with
+`-ExecutionPolicy Bypass`, so the PC's PowerShell execution policy does not need to change. The old app files stay in place if the dependency install fails.
 To deploy by hand from a clone of the repo, run `scripts\deploy.ps1`. To stop auto-deploys, disable the *Deploy*
 workflow in the Actions tab or stop the runner service.
