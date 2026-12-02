@@ -26,6 +26,9 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    ```
    powershell -ExecutionPolicy Bypass -File scripts\install-app-task.ps1 -Camera 0 -Delay 10
    ```
+   The app starts in full screen. Add `-Stroke <phone stream URL>` for the stroke camera and
+   `-ExtraArgs '--rotate 180'` for any other `replay.py` option. Run the script again to change them.
+   The phone's address stays in the task on this PC; never put it in the repo.
 3. Install the runner. On GitHub open *Settings > Actions > Runners > New self-hosted runner* (Windows) and
    follow the download steps. Then, in the runner folder (for example `C:\actions-runner`):
    ```

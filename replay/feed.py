@@ -1,0 +1,143 @@
+"""One camera feed: reads a source on a background thread and keeps a live and a delayed frame.
+
+Reading on its own thread means a slow screen redraw never makes us drop camera frames. If the camera
+disappears (unplugged, extender glitch, phone app closed) the feed keeps retrying, so the app on the
+table PC recovers by itself.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+
+from delay_buffer import DelayBuffer
+from frames import Frame, Transform, decode, encode
+from sources import Clock, Source
+
+log = logging.getLogger(__name__)
+
+RATE_REPORT_SECONDS = 5.0
+
+
+def _identity(frame: Frame) -> Frame:
+    return frame
+
+
+class Feed:
+    def __init__(
+        self,
+        name: str,
+        open_source: Callable[[], Source],
+        delay: float,
+        transform: Transform = _identity,
+        jpeg_quality: int = 85,
+        retry_seconds: float = 2.0,
+        clock: Clock = time.monotonic,
+    ):
+        self.name = name
+        self.delay = delay
+        self._open_source = open_source
+        self._transform = transform
+        self._quality = jpeg_quality
+        self._retry = retry_seconds
+        self._clock = clock
+        self._buffer = DelayBuffer(delay)
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._live: Frame | None = None
+        self._cache: tuple[object, Frame] | None = None  # last decoded delayed frame
+        self._count_start: float | None = None  # for reporting the real frame rate once per connection
+        self._count = 0
+        self.error: str | None = None
+
+    @property
+    def connected(self) -> bool:
+        return self._live is not None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name=f"feed-{self.name}", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+    def live(self) -> Frame | None:
+        """The newest frame, or None while the source is not delivering."""
+        return self._live
+
+    def delayed(self, now: float) -> Frame | None:
+        """The frame from `delay` seconds ago, or None while still buffering."""
+        with self._lock:
+            item = self._buffer.delayed(now)
+        if item is None:
+            return None
+        if self._cache is None or self._cache[0] is not item:
+            self._cache = (item, decode(item))
+        return self._cache[1]
+
+    def buffered_seconds(self, now: float) -> float:
+        with self._lock:
+            return self._buffer.buffered_seconds(now)
+
+    def add_frame(self, frame: Frame) -> None:
+        """Store one frame from the source. Called by the reader thread; public so it can be tested."""
+        frame = self._transform(frame)
+        item = encode(frame, self._quality)
+        now = self._clock()
+        with self._lock:
+            self._buffer.push(now, item)
+        self._live = frame
+        self._report_rate(frame, now)
+
+    def _report_rate(self, frame: Frame, now: float) -> None:
+        """Log the size and frame rate the source really delivers, once, a few seconds after connecting.
+
+        Cameras quietly fall back to other modes (the table camera gives 9 fps if asked for 720p at 30),
+        so this is the first thing to check when the replay looks choppy.
+        """
+        if self._count_start is None:
+            self._count_start, self._count = now, 0
+            return
+        if self._count < 0:
+            return  # already reported
+        self._count += 1
+        elapsed = now - self._count_start
+        if elapsed >= RATE_REPORT_SECONDS:
+            h, w = frame.shape[:2]
+            log.info("%s: %dx%d at %.1f fps", self.name, w, h, self._count / elapsed)
+            self._count = -1
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                source = self._open_source()
+            except OSError as e:
+                self._lost(str(e))
+                continue
+            if self.error is not None:
+                log.info("%s: connected", self.name)
+            self.error = None
+            with self._lock:
+                self._buffer.clear()  # don't replay frames from before the gap
+            self._count_start = None
+            try:
+                while not self._stop.is_set():
+                    frame = source.read()
+                    if frame is None:
+                        self._lost(f"{self.name}: no frames")
+                        break
+                    self.add_frame(frame)
+            finally:
+                source.close()
+
+    def _lost(self, message: str) -> None:
+        self._live = None
+        if message != self.error:
+            log.warning("%s", message)
+        self.error = message
+        self._stop.wait(self._retry)
