@@ -15,10 +15,12 @@ We build it in stages, so the first useful part works early and the clever parts
 1. **Instant replay.** A camera above the table and a screen next to it. Take your shot, then watch it
    again about 10 seconds later, without touching anything. A phone on a small tripod at the end of the
    table films the stroke itself. (`replay/replay.py`, see [Running the replay](#running-the-replay))
-2. **Drills and a leaderboard.** A library of standard drills for 8-ball, 9-ball and snooker-style skills:
-   straight-in shots, stop, follow and draw, running a line of balls, leaving the cue ball in a target
-   zone. One tap on a phone logs each attempt. The screen shows a weekly leaderboard and each player's
-   progress.
+2. **Games, score and a leaderboard.** The screen beside the table becomes the app, and a phone is its
+   remote. Start a game, pick the players, and keep the score and the fouls with a tap. The screen replays
+   every shot by itself, and a leaderboard shows wins, ball difference and fouls. After that, a library of
+   drills (straight-in shots, stop, follow and draw, running a line of balls, leaving the cue ball in a
+   target zone), with one tap per attempt. The plan:
+   [decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md).
 3. **Ball tracking.** The app finds the balls on the overhead image, draws the cue ball's path on the
    replay and scores position drills automatically (for example, "stopped 14 cm from the target"). Over
    time: potting percentage by shot distance, per player.
