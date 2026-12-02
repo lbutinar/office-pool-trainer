@@ -10,8 +10,8 @@ on GitHub (branch protection), so it applies to everyone, every time.
    (e.g. `feat/drill-library`, `fix/replay-buffer-drift`)
 3. Commit small and often.
 4. `git push -u origin <branch>` and open a PR into `main`.
-5. CI must pass and **1 teammate must approve**. Reviewers are requested automatically: everyone in
-   `.github/CODEOWNERS` except you. Then **squash and merge**. The branch is deleted automatically.
+5. CI must pass and **1 teammate must approve**. Nobody is requested automatically: when you want a review,
+   request it yourself on the PR. Then **squash and merge**. The branch is deleted automatically.
 6. Never force-push to `main`. Force-pushing your own PR branch is fine.
 
 ## Branch names
