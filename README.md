@@ -48,7 +48,7 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 - [ ] Run the cable through the ceiling and mount the camera on the lamp
 - [ ] First version: live and delayed replay on the screen (the app is ready; waiting for the camera on the lamp)
 - [ ] Agree how to build the second version, see the decision records in [docs/decisions](docs/decisions)
-- [ ] Second version: drills and leaderboard
+- [ ] Second version: games, score, automatic replay and leaderboard (drills after that)
 
 ## How you can help
 Get involved. Bring ideas for drills, features and what the screen should show, test the early versions
