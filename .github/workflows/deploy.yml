@@ -1,0 +1,25 @@
+name: Deploy
+
+# Runs on the table PC (self-hosted runner) after every merge to main.
+# Only `push` to main may trigger it. Never add a pull_request trigger here:
+# this repo is public and the job runs on a real machine. See docs/deployment.md.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, windows, table-pc]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to the table PC
+        shell: powershell
+        run: ./scripts/deploy.ps1
