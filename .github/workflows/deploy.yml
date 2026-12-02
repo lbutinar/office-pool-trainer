@@ -19,7 +19,7 @@ jobs:
     runs-on: [self-hosted, windows, table-pc]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Deploy to the table PC
         # cmd, not the powershell shell: that shell runs a temp .ps1 file, which the PC's execution
         # policy blocks. -ExecutionPolicy Bypass applies to this one script only.
