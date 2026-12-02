@@ -71,6 +71,10 @@ python replay/replay.py --camera 0 --delay 10
 ```
 Keys: `q` quit, `l` live view, `d` delayed view. You can pass a video file instead of a camera index.
 
+## Deployment
+Merging to `main` updates the app on the table PC automatically. How it works and how to set it up:
+[docs/deployment.md](docs/deployment.md).
+
 ## Contributing
 All changes go through pull requests, never straight to `main`. [CONTRIBUTING.md](CONTRIBUTING.md) covers the git workflow, code standards, testing, docs, changelog and reviews. Ideas and bugs go in [Issues](../../issues).
 
