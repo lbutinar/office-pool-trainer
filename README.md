@@ -44,7 +44,7 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 ## Next steps
 - [ ] Decide where the screen and the mini PC go
 - [ ] Measure the table's playing surface and the height from the cloth to the lamp
-- [ ] Install Ubuntu on the mini PC when it arrives
+- [ ] Set up the mini PC (it stays on Windows for now) when it arrives, see [docs/deployment.md](docs/deployment.md)
 - [ ] Run the cable through the ceiling and mount the camera on the lamp
 - [ ] First version: live and delayed replay on the screen
 - [ ] Second version: drills and leaderboard
