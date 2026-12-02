@@ -21,5 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Deploy to the table PC
-        shell: powershell
-        run: ./scripts/deploy.ps1
+        # cmd, not the powershell shell: that shell runs a temp .ps1 file, which the PC's execution
+        # policy blocks. -ExecutionPolicy Bypass applies to this one script only.
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy.ps1
