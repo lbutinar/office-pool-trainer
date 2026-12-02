@@ -49,6 +49,30 @@ Constraints:
    state machine on the server, in plain Python. Remote buttons send actions to it, and the screen and every
    phone redraw from the new state, pushed to them at once (server-sent events or a WebSocket). This keeps
    them in step and lets us test the whole flow without a browser.
+
+   **Several phones, one game: no tap counts twice, none acts on something its player did not see.**
+   - The state has a **version** number that goes up with every change, and every view shows the version it
+     was drawn from.
+   - Each tap on a remote gets a **command id**, made by the phone when the button is pressed and sent again
+     unchanged if the phone retries (for example after a Wi-Fi hiccup). The server stores the id with the
+     change it made (a unique column in the database), so a repeated id changes nothing and gets the same
+     answer as the first time.
+   - Each command also carries the **version the phone was showing**. Commands that act on what the player saw
+     (*End game*, choosing the winner, *Undo*, choosing players, *Start game*) are refused if the state has
+     moved on since: the server answers *conflict* with the current state, the phone redraws, and the player
+     taps again if it still makes sense. So of two phones tapping *End game* at once, only the first ends the
+     game.
+   - *Potted* and *Foul* only need the game to be still running, so two people scoring for different players
+     at the same moment both count; the command id still stops a retry from counting twice.
+   - *Undo* names the exact tap it takes back (the remote shows the last tap: who, what, which player). It
+     never removes a newer tap the player has not seen, and undoing a tap twice does nothing the second time.
+   - The server handles one command at a time, and each command's changes are saved in one database
+     transaction, so a half-applied command cannot happen.
+
+   The tests for the games and the score cover exactly these cases: a retried *Potted* or *Foul* counts once;
+   two *End game* taps end the game once; an *End game* or *Undo* sent from an out-of-date view is refused;
+   *Undo* after someone else's newer tap removes the tap that was shown, not the newer one; two phones scoring
+   for different players at once both count.
 5. **Games and score:** *Start game*, choose the game (8-ball, 9-ball, snooker) and the players. The screen
    shows the players, the score and the live table. The score is kept with the remote:
    - **8-ball and 9-ball:** per player, *Potted* (one ball) and *Foul*.
@@ -56,7 +80,7 @@ Constraints:
      penalty (4 to 7 points).
    - A foul can be given its kind with a second tap (cue ball potted, no rail, wrong ball first, double hit,
      other), or left as a plain foul. This is the start of the foul board (#15).
-   - *Undo* takes back the last tap, whoever made it.
+   - *Undo* takes back the last tap, which the remote shows, whoever made it (see point 4).
 
    *End game* asks who won, with the leader already selected. Each game is saved with its players, winner,
    balls potted (or points) per player, fouls per player and kind, and how long it took.
@@ -73,8 +97,16 @@ Constraints:
    choose a period (see the open questions), it counts all games.
 8. **Storage:** SQLite through Python's built-in `sqlite3`, no ORM. The database file lives in
    `C:\apps\office-pool-trainer\data\`, outside the folder a deploy replaces. Changes to the database layout are
-   numbered SQL scripts that the app applies at start-up. A daily copy goes to `data\backups\` (the last 14 are
-   kept).
+   numbered SQL scripts that the app applies at start-up. The database runs in WAL mode, so the screen can read
+   while a phone writes.
+
+   **Backups are consistent snapshots.** Once a day the app writes a backup with SQLite's own backup function
+   (`sqlite3.Connection.backup()`) into a new file in `data\backups\`, while it keeps running. It never copies
+   the database file itself: in WAL mode, recent results may still sit in the separate `-wal` file, and a
+   plain file copy can miss them or catch a half-written page. Each new backup is checked with
+   `PRAGMA integrity_check` before older ones are deleted (the last 14 are kept). A **restore test** saves
+   games, makes a backup, restores it into a fresh database, and checks every game, score and foul came back.
+   Restoring by hand is documented: stop the app, put the backup file in place of the database, start the app.
 9. **Players** are added with the remote, by their real name, which is what the screen shows. No logins: this
    is an office table, and anyone on the office network can start games and keep score. Names live only in
    the database on the PC.
@@ -88,11 +120,14 @@ New dependencies: `fastapi` and `uvicorn` (runtime), `httpx` (tests, for FastAPI
 2. Shot detection and the automatic replay on the screen. The `test` camera gets shots (the ball moves, then
    stops) so this can be tried without the table, and the thresholds get tuned on clips filmed at the table.
 3. The remote and games: the state machine, the home and player screens, the remote page with its QR code,
-   the database and players, *Start game*, *End game* with the winner, *Replay last shot* and *Skip*.
+   the database and players, *Start game*, *End game* with the winner, *Replay last shot* and *Skip*. Versions
+   and command ids are in from the start, with the tests for retries and out-of-date views (point 4).
 4. The score: *Potted*, *Foul* (with its kind) and *Undo* on the remote, the score on the screen, and the
-   score saved with each game. Snooker points come in their own PR if this one gets big.
+   score saved with each game, with the retry, conflict and *Undo* tests from point 4. Snooker points come in
+   their own PR if this one gets big.
 5. The leaderboard: wins, win rate, ball difference and fouls per game.
-6. Daily backup, and an export of results (CSV).
+6. Daily backup with `Connection.backup()`, the integrity check and the restore test, and an export of
+   results (CSV).
 7. Remove `replay.py` and the OpenCV screen code once nobody misses them.
 
 ### Later phase: drills
@@ -164,6 +199,10 @@ run 3.12). Which drills come first is decided at that point.
 - Replays run at normal speed for now; slow motion is decided when we test at the table.
 - When nobody is playing, the screen shows the live table.
 - Drills move to a later phase.
+- Commands from several phones are safe to retry and are refused when sent from an out-of-date view, with
+  tests for each case (point 4).
+- Backups are consistent snapshots made with `sqlite3.Connection.backup()`, checked, and covered by a restore
+  test (point 8).
 
 ## Open questions for the team
 - The leaderboard period (all time, weekly, monthly, and which day a week starts): decided once the app is in
