@@ -30,8 +30,8 @@ We build it in stages, so the first useful part works early and the clever parts
 ## Hardware
 | Item | What it does | Status |
 |---|---|---|
-| GEEKOM A5 mini PC (Ryzen 7 7730U, 16 GB, 500 GB) | Runs the apps and the camera processing | Ordered |
-| 180° fisheye USB camera with housing (1080p at 30 fps, 720p at 60 fps) | Sees the whole table from the lamp | Ordered |
+| GEEKOM A5 mini PC (Ryzen 7 7730U, 16 GB, 500 GB) | Runs the apps and the camera processing | Set up, updates itself on every merge |
+| 180° fisheye USB camera with housing (1080p at 30 fps, 720p at 60 fps) | Sees the whole table from the lamp | Arrived and tested, see [docs/camera.md](docs/camera.md) |
 | LINDY 42680 USB 2.0 over Cat6 extender, 50 m | Carries the camera signal and power ~15 m through the ceiling, no socket needed at the lamp | Ordered |
 | Cat6 patch cable (~20 m) and zip ties | Links the two extender boxes; mounts the camera on the lamp | Ordered |
 | Screen next to the table (office TV or monitor) | Shows the replay, drills and leaderboard | To decide |
@@ -46,25 +46,20 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 ## Next steps
 - [ ] Decide where the screen and the mini PC go
 - [ ] Measure the table's playing surface and the height from the cloth to the lamp
-- [ ] Set up the mini PC (it stays on Windows for now) when it arrives, see [docs/deployment.md](docs/deployment.md)
+- [x] Set up the mini PC (it stays on Windows for now), see [docs/deployment.md](docs/deployment.md)
 - [ ] Run the cable through the ceiling and mount the camera on the lamp
-- [ ] First version: live and delayed replay on the screen
-- [ ] Second version: drills and leaderboard
+- [ ] First version: live and delayed replay on the screen (the app is ready; waiting for the camera on the lamp)
+- [ ] Agree how to build the second version, see the decision records in [docs/decisions](docs/decisions)
+- [ ] Second version: games, score, automatic replay and leaderboard (drills after that)
 
 ## How you can help
 Get involved. Bring ideas for drills, features and what the screen should show, test the early versions
 and tell us what works, and give us a hand with the cabling through the ceiling.
 
-## Idea backlog (from the team, 27 Nov)
-- Detect balls that moved though not in play (±0.5 cm) after each shot. Domen Brumec
-- Remember last ball positions so the table can be set up again after a reset. Domen Brumec
-- Tournament mode: draw, results tracking, short video. Matej Jakša
-- Auto-print a certificate when a game ends. Matej Jakša
-- Snooker mode with scoreboard; the app acts as referee and score keeper. Domen Brumec (idea by Matej Jakša)
-- Foul board: count each kind of foul, only when training mode is switched on. Domen Brumec
-- Projector drawing lines in real time (stage 4). Matej Jakša
-- Live advice in tricky situations. Iztok Serbec
-- Alarm on a double hit. Rok Resman
+## Ideas
+Ideas live in [GitHub Issues](../../issues?q=is%3Aissue+label%3Aidea), labelled `idea` and by stage, so each
+one can be discussed and picked up. The team's list from 27 November is there too. Got an idea? Open an
+issue with the *Idea / feature* template.
 
 ## Running the replay
 ```
