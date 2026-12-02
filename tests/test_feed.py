@@ -1,0 +1,93 @@
+import logging
+import time
+
+import numpy as np
+from feed import Feed
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def solid(value: int) -> np.ndarray:
+    return np.full((24, 32, 3), value, np.uint8)
+
+
+def test_feed_returns_live_and_delayed_frames():
+    clock = Clock()
+    feed = Feed("t", lambda: None, delay=2.0, jpeg_quality=0, clock=clock)
+    for i in range(50):  # 5 s at 10 fps
+        clock.now = i / 10
+        feed.add_frame(solid(i))
+    assert feed.live()[0, 0, 0] == 49
+    assert feed.delayed(clock.now)[0, 0, 0] == 29  # 2 s earlier
+
+
+def test_feed_is_buffering_at_start():
+    clock = Clock()
+    feed = Feed("t", lambda: None, delay=2.0, clock=clock)
+    feed.add_frame(solid(1))
+    clock.now = 0.5
+    assert feed.delayed(clock.now) is None
+    assert feed.buffered_seconds(clock.now) == 0.5
+
+
+def test_feed_applies_transform_and_compression():
+    clock = Clock()
+    feed = Feed("t", lambda: None, delay=1.0, transform=lambda f: f[:10], jpeg_quality=80, clock=clock)
+    feed.add_frame(solid(100))
+    clock.now = 2.0
+    feed.add_frame(solid(100))
+    out = feed.delayed(clock.now)
+    assert out.shape == (10, 32, 3)
+    assert abs(int(out.mean()) - 100) <= 2
+
+
+class FlakySource:
+    """Gives a few frames, then stops, like a camera that gets unplugged."""
+
+    def __init__(self, frames: int) -> None:
+        self.left = frames
+
+    def read(self):
+        time.sleep(0.001)
+        if self.left == 0:
+            return None
+        self.left -= 1
+        return solid(7)
+
+    def close(self) -> None:
+        pass
+
+
+def test_feed_reconnects_after_losing_the_source():
+    opened = []
+
+    def open_source():
+        opened.append(1)
+        if len(opened) == 2:
+            raise OSError("camera gone")
+        return FlakySource(3)
+
+    feed = Feed("t", open_source, delay=1.0, retry_seconds=0.01)
+    feed.start()
+    deadline = time.monotonic() + 5
+    while len(opened) < 4 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    feed.stop()
+    assert len(opened) >= 4
+
+
+def test_feed_logs_the_real_frame_rate_once(caplog):
+    clock = Clock()
+    feed = Feed("table", lambda: None, delay=1.0, jpeg_quality=0, clock=clock)
+    with caplog.at_level(logging.INFO, logger="feed"):
+        for i in range(200):  # 20 s at 10 fps
+            clock.now = i / 10
+            feed.add_frame(solid(1))
+    reports = [r.getMessage() for r in caplog.records if "fps" in r.getMessage()]
+    assert reports == ["table: 32x24 at 10.0 fps"]

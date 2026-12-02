@@ -19,3 +19,21 @@ def test_memory_is_bounded():
     for t in range(1000):
         b.push(float(t), t)
     assert len(b._frames) <= 4
+
+
+def test_frame_pushed_during_redraw_does_not_restart_buffering():
+    b = DelayBuffer(1.0)
+    for i in range(18):  # 0 .. 2.125 s, every 0.125 s
+        b.push(i * 0.125, i)
+    # The screen read now=2.0625, then the camera thread pushed the 2.125 frame before delayed() ran.
+    # That push dropped the 1.0 frame; the 1.125 frame is the right one to show, not "still buffering".
+    assert b.delayed(2.0625) == 9
+
+
+def test_clear_starts_buffering_again():
+    b = DelayBuffer(1.0)
+    for t in range(5):
+        b.push(float(t), t)
+    b.clear()
+    b.push(5.0, 5)
+    assert b.delayed(5.5) is None

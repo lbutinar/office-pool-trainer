@@ -14,7 +14,7 @@ We build it in stages, so the first useful part works early and the clever parts
 
 1. **Instant replay.** A camera above the table and a screen next to it. Take your shot, then watch it
    again about 10 seconds later, without touching anything. A phone on a small tripod at the end of the
-   table films the stroke itself. (`replay/replay.py`)
+   table films the stroke itself. (`replay/replay.py`, see [Running the replay](#running-the-replay))
 2. **Drills and a leaderboard.** A library of standard drills for 8-ball, 9-ball and snooker-style skills:
    straight-in shots, stop, follow and draw, running a line of balls, leaving the cue ball in a target
    zone. One tap on a phone logs each attempt. The screen shows a weekly leaderboard and each player's
@@ -64,12 +64,39 @@ and tell us what works, and give us a hand with the cabling through the ceiling.
 - Live advice in tricky situations. Iztok Serbec
 - Alarm on a double hit. Rok Resman
 
-## Running the replay prototype
+## Running the replay
 ```
 pip install -r requirements.txt
 python replay/replay.py --camera 0 --delay 10
 ```
-Keys: `q` quit, `l` live view, `d` delayed view. You can pass a video file instead of a camera index.
+The screen shows the table about 10 seconds late, with a small live picture in the corner so you can line
+up the next shot. Until 10 seconds have been recorded it shows the live picture and counts down.
+
+No camera yet? You don't need one:
+```
+python replay/replay.py --camera test --delay 5
+```
+`test` is a generated table with a moving ball and a clock: compare the clock in the replay with the one in
+the live corner to see the delay. You can also pass a video file (`--camera clip.mp4`); it plays in real
+time and loops, as if a camera were filming it.
+
+Useful options (all in `python replay/replay.py --help`):
+
+| Option | What it does |
+|---|---|
+| `--camera` | Table camera: device index (`0`), stream URL, video file or `test` |
+| `--stroke` | Second camera for the stroke, shown on the right, for example a phone running an IP camera app (`http://<phone>:8080/video`) |
+| `--delay` | Seconds of delay (default 10) |
+| `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
+| `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
+| `--fullscreen`, `--screen 1920x1080` | Full screen, and the screen size to draw for |
+| `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
+
+Keys: `q` or `Esc` quit, `d` replay, `l` live, `i` live corner on/off, `f` full screen on/off.
+
+If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
+itself when the camera comes back. Keep the phone's address out of git: it belongs only in the task on the
+table PC (see [docs/deployment.md](docs/deployment.md)).
 
 ## Deployment
 Merging to `main` updates the app on the table PC automatically. How it works and how to set it up:
