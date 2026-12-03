@@ -172,24 +172,20 @@ body {
 body.pointer, body.pointer * { cursor: default; }
 body.pointer button:not(:disabled) { cursor: pointer; }
 
-/* Controls bar: a row above the pictures while it shows, so it covers neither the table nor the strip. It
-   pushes the screen down for those few seconds. Over "Reconnecting…" too, so the screen can still be closed. */
+/* Controls bar: always a slim row above the pictures, so it covers neither the table nor the strip. Over
+   "Reconnecting…" too, so the screen can still be closed. */
 #controls {
   position: relative;
   flex: none;
-  width: fit-content;
-  margin: 1vh auto;
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 1vh;
-  max-width: 96vw;
-  padding: 1.2vh;
-  border-radius: 1.2vh;
-  background: var(--label-bg);
-  font-size: calc(var(--text) * 0.8);
+  gap: 0.8vh;
+  padding: 0.6vh 1vh;
+  background: var(--bg);
+  font-size: calc(var(--text) * 0.7);
 }
 
 #controls[hidden], #controls [hidden] { display: none; }
@@ -203,7 +199,7 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 #controls .window-buttons[hidden] { display: none; }
 
 #controls button {
-  padding: 1vh 2vh;
+  padding: 0.5vh 1.6vh;
   border: 0.2vh solid var(--muted);
   border-radius: 0.8vh;
   background: transparent;

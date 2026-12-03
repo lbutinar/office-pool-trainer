@@ -49,8 +49,8 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    The script also adds the Windows Firewall rule that lets phones reach the remote (see
    [Phones on the office Wi-Fi](#phones-on-the-office-wi-fi)). `-LocalOnly` keeps the app on this PC instead.
 
-   The kiosk window has no title bar. Move the mouse (or press `Esc`) on the screen for the controls bar:
-   *Minimise* and *Close* are there, as well as replay and live. `Alt+F4` closes it too. The script also
+   The kiosk window has no title bar. The controls bar along the top of the screen has *Minimise* and
+   *Close*, as well as replay and live. `Alt+F4` closes it too. The script also
    puts a **Pool trainer screen** shortcut on the desktop, which opens the screen again after it was closed.
 
    To go back to the old OpenCV window, add `-Screen window`; that also removes the Edge task and the

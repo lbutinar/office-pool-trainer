@@ -127,8 +127,8 @@ Useful options (all in `python replay/web.py --help`):
 | `--remote-url` | The address in the QR code, if the one the app finds by itself is wrong |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
-Move the mouse over the screen (or press `Esc`) for the controls bar: shot replays, fixed delay, live,
-the live corner, *Minimise* and *Close*. It hides again after a few seconds. Keys on the screen: `a`
+The controls bar along the top of the screen has shot replays, fixed delay, live, the live corner,
+*Minimise* and *Close*. Keys on the screen: `a`
 live with shot replays (the default), `d` fixed delay, `l` live only, `r` replay the last shot, `space`
 skip the replay, `i` live corner on/off, `f` full screen on/off.
 

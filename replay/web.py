@@ -46,7 +46,7 @@ DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
 ANY_HOST = "0.0.0.0"  # noqa: S104
 
 KEYS = (
-    "Esc controls (or move the mouse)   a shot replays   d fixed delay   l live   r replay last shot   "
+    "a shot replays   d fixed delay   l live   r replay last shot   "
     "space skip replay   i live inset on/off   f full screen on/off (keys work on the page)"
 )
 

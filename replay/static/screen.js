@@ -89,7 +89,7 @@ function render(status) {
 
   showProgress(main.color === "replay" ? shotReplay(status) : null);
   renderStrip(status);
-  if (!controls.hidden) updateControls();
+  updateControls();
 }
 
 // --- The strip under the table. Rebuilt only when what it shows changes; the game clock ticks on its own.
@@ -282,10 +282,11 @@ async function shotCommand(action) {
   }
 }
 
-// --- Controls: a bar that shows when someone moves the mouse (or presses Esc) and hides again by itself.
-// Kiosk mode has no title bar, so Minimise and Close ask the app to do it (see window.py).
+// --- Controls: a bar that always shows above the pictures. The mouse pointer shows when someone moves the
+// mouse and hides again by itself. Kiosk mode has no title bar, so Minimise and Close ask the app to do it
+// (see window.py).
 
-const CONTROLS_HIDE_MS = 4000;
+const POINTER_HIDE_MS = 4000;
 const controls = $("#controls");
 let hideTimer = null;
 
@@ -331,26 +332,22 @@ function note(text) {
   controls.querySelector(".note").textContent = text;
 }
 
-function showControls() {
-  if (controls.hidden) {
-    note("");
-    updateControls();
-    controls.hidden = false;
-    document.body.classList.add("pointer");
-  }
+// Someone is using the mouse or keyboard: show the pointer until they stop for a few seconds.
+function showPointer() {
+  document.body.classList.add("pointer");
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(hideControls, CONTROLS_HIDE_MS);
+  hideTimer = setTimeout(hidePointer, POINTER_HIDE_MS);
 }
 
-function hideControls() {
+function hidePointer() {
   clearTimeout(hideTimer);
   if (controls.matches(":hover")) {
-    hideTimer = setTimeout(hideControls, CONTROLS_HIDE_MS); // still pointing at it
+    hideTimer = setTimeout(hidePointer, POINTER_HIDE_MS); // still pointing at a button
     return;
   }
   if (controls.contains(document.activeElement)) document.activeElement.blur();
-  controls.hidden = true;
   document.body.classList.remove("pointer");
+  note("");
 }
 
 async function windowAction(action) {
@@ -364,10 +361,10 @@ async function windowAction(action) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.detail || `status ${response.status}`);
     }
-    hideControls();
+    hidePointer();
   } catch (error) {
     note(`Could not ${action} (${error.message}). Alt+F4 closes the screen.`);
-    showControls();
+    showPointer();
   }
 }
 
@@ -376,25 +373,19 @@ controls.addEventListener("click", (event) => {
   if (!button) return;
   const action = button.dataset.action;
   if (!setMode(action)) windowAction(action);
-  showControls();
+  showPointer();
 });
 
 document.addEventListener("mousemove", (event) => {
   // The browser sends a move without movement when the page (re)loads under a resting mouse: not a person.
-  if (event.movementX || event.movementY) showControls();
+  if (event.movementX || event.movementY) showPointer();
 });
-document.addEventListener("pointerdown", showControls);
+document.addEventListener("pointerdown", showPointer);
 
 const KEYS = { a: "shots", d: "delay", l: "live", i: "inset", r: "replay-shot", " ": "skip" };
 
 document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
-  if (key === "escape") {
-    if (controls.hidden) showControls();
-    else hideControls();
-    return;
-  }
-  if (!controls.hidden) showControls(); // keep it up while someone uses the keyboard on it
   if (key in KEYS) {
     if (key === " ") event.preventDefault(); // space would also press the focused button
     setMode(KEYS[key]);
@@ -409,4 +400,5 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+updateControls();
 poll();
