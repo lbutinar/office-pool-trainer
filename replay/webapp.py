@@ -16,16 +16,30 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Protocol
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from frames import Frame, as_jpeg
+from window import ScreenWindow
 
 STATIC = Path(__file__).parent / "static"
 BOUNDARY = "frame"
 VIEWS = ("live", "replay")
 NO_CACHE = {"Cache-Control": "no-cache"}  # pick up new page code right after a deploy
+WINDOW_ACTIONS = ("minimise", "close")
+LOCAL_HOSTS = frozenset({"127.0.0.1", "::1"})
+CONTROL_HEADER = "X-Screen-Control"
 
 Item = Frame | bytes
+
+
+class ScreenWindowControl(Protocol):
+    """What the web app needs to minimise or close the screen's browser window (see window.ScreenWindow)."""
+
+    available: bool
+
+    def minimise(self) -> int: ...
+
+    def close(self) -> int: ...
 
 
 class StreamFeed(Protocol):
@@ -95,8 +109,10 @@ def create_app(
     fps: int = 30,
     jpeg_quality: int = 85,
     clock: Callable[[], float] = time.monotonic,
+    window: ScreenWindowControl | None = None,
 ) -> FastAPI:
     """Build the web app. The feeds are started when the server starts and stopped when it stops."""
+    window = window if window is not None else ScreenWindow()
     feeds = {f.name: f for f in (table, stroke) if f is not None}
     started = uuid.uuid4().hex  # changes on every restart, so the page knows to reload itself
     static_files = {p.name for p in STATIC.iterdir() if p.is_file()}
@@ -133,7 +149,25 @@ def create_app(
             "started": started,
             "delay": table.delay,
             "feeds": {name: feed_status(f, now) for name, f in feeds.items()},
+            "window_controls": window.available,
         }
+
+    @app.post("/api/window/{action}")
+    def window_action(action: str, request: Request) -> dict:
+        # Only the screen itself, on this PC. The custom header keeps other web pages out: a browser asks
+        # this server first before sending it from another site, and the server never says yes.
+        if action not in WINDOW_ACTIONS:
+            raise HTTPException(404)
+        if request.client is None or request.client.host not in LOCAL_HOSTS:
+            raise HTTPException(403, "only from the table PC")
+        if request.headers.get(CONTROL_HEADER) != "1":
+            raise HTTPException(403, f"missing {CONTROL_HEADER} header")
+        if not window.available:
+            raise HTTPException(501, "window controls only work on Windows")
+        found = getattr(window, action)()
+        if not found:
+            raise HTTPException(404, "screen window not found")
+        return {"windows": found}
 
     @app.get("/stream/{name}/{view}")
     def stream(name: str, view: str) -> StreamingResponse:

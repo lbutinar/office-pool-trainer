@@ -25,6 +25,17 @@
     </section>
   </main>
   <p id="offline" hidden>Reconnecting…</p>
+  <!-- Shows when the mouse moves or Esc is pressed, hides again by itself. -->
+  <nav id="controls" hidden aria-label="Screen controls">
+    <button type="button" data-action="replay">Replay</button>
+    <button type="button" data-action="live">Live</button>
+    <button type="button" data-action="inset">Live inset</button>
+    <span class="window-buttons">
+      <button type="button" data-action="minimise">Minimise</button>
+      <button type="button" data-action="close">Close</button>
+    </span>
+    <p class="note" role="status"></p>
+  </nav>
   <script src="/static/screen.js"></script>
 </body>
 </html>
