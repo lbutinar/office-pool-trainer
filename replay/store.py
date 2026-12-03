@@ -1,4 +1,5 @@
-"""The database: players, games and remote commands, in SQLite (decision record 0002, point 8).
+"""The database: players, games, their taps and shots, and remote commands, in SQLite (decision record 0002,
+point 8).
 
 The file lives outside the folder a deploy replaces (`--data`). Changes to the layout are the numbered SQL
 scripts in `migrations/`, applied in order at start-up; `PRAGMA user_version` remembers how many have run.
@@ -47,6 +48,21 @@ class Game:
 
     def opponent(self, player: int) -> int:
         return self.player2 if player == self.player1 else self.player1
+
+
+@dataclass(frozen=True)
+class Tap:
+    """A tap on a remote during a game: `pot`, `foul` or `swap` (see migrations/0002-taps-and-shots.sql)."""
+
+    id: int
+    game_id: int
+    action: str
+    player: int
+    made_at: float
+    points: int = 0
+    ball: str | None = None
+    foul_kind: str | None = None
+    undone_at: float | None = None
 
 
 def clean_name(name: str) -> str:
@@ -215,6 +231,61 @@ class Store:
             "SELECT * FROM games WHERE ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1"
         )
         return None if row is None else self._game(row)
+
+    # --- taps and shots
+
+    @staticmethod
+    def _tap(row: sqlite3.Row) -> Tap:
+        return Tap(
+            row["id"], row["game_id"], row["action"], row["player_id"], row["made_at"], row["points"],
+            row["ball"], row["foul_kind"], row["undone_at"],
+        )  # fmt: skip
+
+    def add_tap(
+        self,
+        game_id: int,
+        action: str,
+        player: int,
+        now: float,
+        points: int = 0,
+        ball: str | None = None,
+        foul_kind: str | None = None,
+    ) -> Tap:
+        cursor = self._run(
+            "INSERT INTO taps (game_id, action, player_id, points, ball, foul_kind, made_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (game_id, action, player, points, ball, foul_kind, now),
+        )
+        return Tap(cursor.lastrowid, game_id, action, player, now, points, ball, foul_kind)
+
+    def tap(self, tap_id: int) -> Tap | None:
+        row = self._one("SELECT * FROM taps WHERE id = ?", (tap_id,))
+        return None if row is None else self._tap(row)
+
+    def taps(self, game_id: int) -> list[Tap]:
+        """The game's taps that were not taken back, oldest first."""
+        rows = self._all(
+            "SELECT * FROM taps WHERE game_id = ? AND undone_at IS NULL ORDER BY made_at, id", (game_id,)
+        )
+        return [self._tap(r) for r in rows]
+
+    def set_foul(self, tap_id: int, foul_kind: str | None, points: int) -> None:
+        """Give a foul its kind and (in snooker) its penalty."""
+        self._run("UPDATE taps SET foul_kind = ?, points = ? WHERE id = ?", (foul_kind, points, tap_id))
+
+    def undo_tap(self, tap_id: int, now: float) -> None:
+        self._run("UPDATE taps SET undone_at = ? WHERE id = ? AND undone_at IS NULL", (now, tap_id))
+
+    def add_shot(self, game_id: int, started_at: float, ended_at: float) -> None:
+        self._run(
+            "INSERT INTO shots (game_id, started_at, ended_at) VALUES (?, ?, ?)",
+            (game_id, started_at, ended_at),
+        )
+
+    def shot_starts(self, game_id: int) -> list[float]:
+        """When each of the game's shots started, in order."""
+        rows = self._all("SELECT started_at FROM shots WHERE game_id = ? ORDER BY started_at", (game_id,))
+        return [r["started_at"] for r in rows]
 
     def wins(self, a: int, b: int, kind: str | None = None, since: float | None = None) -> tuple[int, int]:
         """Games `a` and `b` won against each other (either way round), of one kind and since a moment if

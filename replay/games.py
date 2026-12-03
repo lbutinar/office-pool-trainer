@@ -19,8 +19,15 @@ States:
   a game the result. *Start game* opens the set-up; *Rematch* starts the last game's players again (0003
   point 5).
 - `setup`: the kind of game, the two players and who breaks, chosen on a remote and shown on the screen.
-- `playing`: a game is on. *End game* saves the winner, or no result for a game that was abandoned.
+- `playing`: a game is on. The remotes keep the score with *Potted*, *Foul* (given a kind, and in snooker a
+  penalty, with a second tap), *Undo* and *Swap turn*; every shot the app detects is saved too, and the score
+  and whose turn it is are worked out from those (`score.py`). *End game* saves the winner, or no result for a
+  game that was abandoned.
 
+*Potted* and *Foul* only need a game to be on, so two people scoring at once both count. *Undo* and the foul's
+second tap name the tap they act on, so they never touch a newer tap the player didn't see, and undoing a tap
+twice does nothing the second time; they are not checked against the version either, because every detected
+shot moves the version on. *Swap turn* is checked against it: it acts on whose turn the phone showed.
 *Replay last shot* and *Skip* work in every state and are not checked against the version.
 """
 
@@ -34,22 +41,28 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol
 
-from store import KINDS, Game, Store
+from score import FOUL_KINDS, SNOOKER_BALLS, SNOOKER_PENALTIES, Score, score
+from shots import Shot
+from store import KINDS, Game, Store, Tap
 
 log = logging.getLogger(__name__)
 
 GAME_OVER_SECONDS = 20.0
-VERSIONED = frozenset({"new_game", "kind", "pick", "breaker", "start", "cancel", "end", "rematch"})
-ACTIONS = VERSIONED | {"add_player", "replay", "skip"}
+VERSIONED = frozenset({"new_game", "kind", "pick", "breaker", "start", "cancel", "end", "rematch", "swap"})
+SCORING = frozenset({"pot", "foul", "foul_detail", "undo", "swap"})
+ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip"}
 REFUSED_IN = {"idle": "No game is on.", "setup": "A game is being set up.", "playing": "A game is on."}
 
 
 class ShotControl(Protocol):
-    """What the remote's *Replay last shot* and *Skip* need (see shot_replay.ShotReplay)."""
+    """What the remote's *Replay last shot* and *Skip* need, and where detected shots come from (see
+    shot_replay.ShotReplay)."""
 
     def replay_last(self) -> bool: ...
 
     def skip(self) -> bool: ...
+
+    def add_listener(self, listener: Callable[[Shot, float], None]) -> None: ...
 
 
 class Refused(Exception):
@@ -98,6 +111,8 @@ class Table:
         game = store.current_game()  # a game survives a restart (a deploy)
         if game is not None:
             self._state = _State("playing", game=game)
+        if shots is not None:
+            shots.add_listener(self.shot_detected)
 
     @property
     def version(self) -> int:
@@ -177,6 +192,10 @@ class Table:
             log.info("game %d: rematch", self._state.game.id)
             return True
 
+        if action in SCORING:
+            self._need("playing")
+            return self._score_command(action, c, now)
+
         if action == "end":
             self._need("playing")
             game = s.game
@@ -222,6 +241,81 @@ class Table:
             self._state = _State("playing", game=game)
             log.info("game %d started: %s", game.id, setup.kind)
         return True
+
+    def _score_command(self, action: str, c: dict, now: float) -> bool:
+        g = self._state.game
+        snooker = g.kind == "snooker"
+        if action == "pot":
+            player = self._player_in(c.get("player"), g.players)
+            if not snooker:
+                self._store.add_tap(g.id, "pot", player, now, points=1)
+                return True
+            ball = c.get("ball")
+            if ball not in SNOOKER_BALLS:
+                raise Refused("Which ball?")
+            self._store.add_tap(g.id, "pot", player, now, points=SNOOKER_BALLS[ball], ball=ball)
+        elif action == "foul":
+            player = self._player_in(c.get("player"), g.players)
+            kind = self._foul_kind(c.get("kind"))
+            penalty = self._penalty(c.get("penalty", SNOOKER_PENALTIES[0])) if snooker else 0
+            self._store.add_tap(g.id, "foul", player, now, points=penalty, foul_kind=kind)
+        elif action == "foul_detail":
+            tap = self._tap_in(g, c.get("tap"))
+            if tap.action != "foul":
+                raise Refused("That tap wasn't a foul.")
+            if tap.undone_at is not None:
+                raise Refused("That foul was taken back.")
+            kind = self._foul_kind(c["kind"]) if "kind" in c else tap.foul_kind
+            penalty = self._penalty(c["penalty"]) if snooker and "penalty" in c else tap.points
+            if (kind, penalty) == (tap.foul_kind, tap.points):
+                return False
+            self._store.set_foul(tap.id, kind, penalty)
+        elif action == "undo":
+            tap = self._tap_in(g, c.get("tap"))
+            if tap.undone_at is not None:
+                return False  # taken back already, maybe from another phone: nothing more to do
+            self._store.undo_tap(tap.id, now)
+        else:  # swap
+            self._store.add_tap(g.id, "swap", g.opponent(self._score(g).turn), now)
+        return True
+
+    @staticmethod
+    def _foul_kind(kind: object) -> str | None:
+        if kind is not None and kind not in FOUL_KINDS:
+            raise Refused("Unknown kind of foul.")
+        return kind  # type: ignore[return-value]
+
+    @staticmethod
+    def _penalty(penalty: object) -> int:
+        if type(penalty) is not int or penalty not in SNOOKER_PENALTIES:
+            raise Refused("A foul gives 4 to 7 points.")
+        return penalty
+
+    def _tap_in(self, game: Game, tap_id: object) -> Tap:
+        tap = self._store.tap(tap_id) if type(tap_id) is int else None
+        if tap is None or tap.game_id != game.id:
+            raise Refused("That tap isn't in this game.")
+        return tap
+
+    def _score(self, game: Game) -> Score:
+        return score(game, self._store.shot_starts(game.id), self._store.taps(game.id))
+
+    # --- shots
+
+    def shot_detected(self, shot: Shot, now: float) -> None:
+        """A shot has ended (from the shot detector, on its reader thread). `shot` and `now` are on the
+        detector's clock; the shot is saved on this one. Counts only while a game is on."""
+        with self._lock:
+            game = self._state.game
+            if self._state.name != "playing" or game is None:
+                return
+            wall = self._clock()
+            start, end = wall - (now - shot.start), wall - (now - shot.end)
+            if end < game.started_at:
+                return  # balls that moved before the game started
+            with self._store.transaction():
+                self._store.add_shot(game.id, max(start, game.started_at), end)
+            self._version += 1
 
     def _need(self, state: str) -> None:
         now = self._state.name
@@ -279,6 +373,7 @@ class Table:
                     **self._game_view(g, names, now),
                     "breaker": g.breaker,
                     "elapsed": round(max(0.0, now - g.started_at)),
+                    "score": self._score_view(g, names),
                 }
             last = self._store.last_game()
             if last is not None and last.ended_at is not None:
@@ -288,6 +383,7 @@ class Table:
                     "duration": round(last.ended_at - last.started_at),
                     "ago": round(max(0.0, now - last.ended_at)),
                     "all_time": list(self._store.wins(last.player1, last.player2, last.kind)),
+                    "score": self._score_view(last, names),
                 }
                 view["game_over"] = s.name == "idle" and now - last.ended_at < GAME_OVER_SECONDS
             return view
@@ -299,4 +395,38 @@ class Table:
             "players": [{"id": p, "name": names.get(p, "?")} for p in g.players],
             # Today's tally between the two, in the order of `players` (0003 point 5).
             "today": list(self._store.wins(g.player1, g.player2, g.kind, since=start_of_day(now))),
+        }
+
+    def _score_view(self, g: Game, names: dict[int, str]) -> dict:
+        """The score in the order of the game's players: `score` is balls potted, or points in snooker."""
+        s = self._score(g)
+        snooker = g.kind == "snooker"
+        tap = s.last_tap
+        return {
+            "players": [
+                {
+                    "id": side.player,
+                    "score": side.points if snooker else side.balls,
+                    "balls": side.balls,
+                    "fouls": side.fouls,
+                    "foul_kinds": side.foul_kinds,
+                    "best_run": side.best_run,
+                }
+                for side in s.sides
+            ],
+            "turn": s.turn,
+            "run": s.run,
+            "shots": s.shots,
+            "leader": s.leader(snooker),
+            "last_tap": None
+            if tap is None
+            else {
+                "id": tap.id,
+                "action": tap.action,
+                "player": tap.player,
+                "name": names.get(tap.player, "?"),
+                "ball": tap.ball,
+                "kind": tap.foul_kind,
+                "penalty": tap.points if snooker and tap.action == "foul" else None,
+            },
         }

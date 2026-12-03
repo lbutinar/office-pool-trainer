@@ -3,6 +3,13 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- The score (stage 2, step 4). During a game the remote has *Potted* and *Foul* for each player (in snooker a
+  button per ball with its points, and a foul gives the opponent 4 points), a second tap to say what kind of
+  foul it was (and in snooker the penalty, 4 to 7), *Undo* for the last tap, and *Swap turn*. The screen shows
+  each player's score next to their name, a green edge on the player at the table, their run (break in
+  snooker) and fouls, and the last tap. The app keeps track of turns from the shots it detects: a pot keeps
+  the table, a miss or a foul passes it. *End game* has the player ahead already marked, and the result
+  shows the score and the fouls. Every tap and every detected shot is saved with the game.
 - Phone remote and games (stage 2, step 3). A QR code under the table picture opens the remote on a phone:
   *Start game*, choose the game and two players (*Add player* types a new name), who breaks, and *Start*;
   during the game *Replay last shot*, *Skip* and *End game* with the winner (or no result); after it *Rematch*.

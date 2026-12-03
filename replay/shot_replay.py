@@ -82,6 +82,12 @@ class ShotReplay:
         self._shots = 0
         self._last: Clip | None = None
         self._playback: Playback | None = None
+        self._listeners: list[Callable[[Shot, float], None]] = []
+
+    def add_listener(self, listener: Callable[[Shot, float], None]) -> None:
+        """Call `listener(shot, now)` whenever a shot ends (the game's turns, see games.py). Both are on this
+        replay's clock."""
+        self._listeners.append(listener)
 
     def on_frame(self, t: float, frame: Frame) -> None:
         """Called by the table feed with every frame and its time."""
@@ -101,6 +107,11 @@ class ShotReplay:
         log.info(
             "shot %d: balls moved for %.1f s, replaying %.1f s", clip.number, shot.duration, clip.duration
         )
+        for listener in self._listeners:
+            try:
+                listener(shot, now)
+            except Exception:
+                log.exception("shot %d: a listener failed", clip.number)  # the replay goes on regardless
         return clip
 
     def replay_last(self) -> bool:

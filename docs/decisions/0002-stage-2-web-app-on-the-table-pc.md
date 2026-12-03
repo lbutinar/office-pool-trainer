@@ -69,8 +69,14 @@ Constraints:
    - The server handles one command at a time, and each command's changes are saved in one database
      transaction, so a half-applied command cannot happen.
 
+   *Changed on 3 December 2026, with the score (step 4):* *Undo* is not checked against the version after all.
+   Since 0003 every detected shot moves the version on (it can pass the turn), so at the table an *Undo* would
+   often be refused for nothing. Naming the exact tap already does what the check was for: it takes back the tap
+   the player saw, never a newer one, and a tap taken back twice changes nothing the second time. The second tap
+   on a foul (its kind, its penalty) names its tap in the same way. *Swap turn* stays checked against the version.
+
    The tests for the games and the score cover exactly these cases: a retried *Potted* or *Foul* counts once;
-   two *End game* taps end the game once; an *End game* or *Undo* sent from an out-of-date view is refused;
+   two *End game* taps end the game once; an *End game* or *Swap turn* sent from an out-of-date view is refused;
    *Undo* after someone else's newer tap removes the tap that was shown, not the newer one; two phones scoring
    for different players at once both count.
 5. **Games and score:** *Start game*, choose the game (8-ball, 9-ball, snooker) and the players. The screen
@@ -127,10 +133,10 @@ New dependencies: `fastapi` and `uvicorn` (runtime), `httpx` (tests, for FastAPI
    starts Edge in kiosk mode. `replay.py` stays as a fallback until the web screen is proven at the table.
 2. *(Done: #26.)* Shot detection and the automatic replay on the screen. The `test` camera gets shots (the ball moves, then
    stops) so this can be tried without the table, and the thresholds get tuned on clips filmed at the table.
-3. The remote and games: the state machine, the home and player screens, the remote page with its QR code,
+3. *(Done: #29.)* The remote and games: the state machine, the home and player screens, the remote page with its QR code,
    the database and players, *Start game*, *End game* with the winner, *Replay last shot* and *Skip*. Versions
    and command ids are in from the start, with the tests for retries and out-of-date views (point 4).
-4. The score: *Potted*, *Foul* (with its kind) and *Undo* on the remote, the score on the screen, and the
+4. *(Done: this PR, snooker points included.)* The score: *Potted*, *Foul* (with its kind) and *Undo* on the remote, the score on the screen, and the
    score saved with each game, with the retry, conflict and *Undo* tests from point 4. Snooker points come in
    their own PR if this one gets big.
 5. The leaderboard: wins, win rate, ball difference and fouls per game.

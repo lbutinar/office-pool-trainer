@@ -1,11 +1,13 @@
 """The game state machine, with the cases decision record 0002 point 4 asks for: retries count once, two
-*End game* taps end the game once, commands from an out-of-date view are refused."""
+*End game* taps end the game once, commands from an out-of-date view are refused, two phones scoring at once
+both count, and *Undo* takes back the tap it names. The turn rules themselves are in test_score.py."""
 
 import itertools
 from datetime import datetime
 
 import pytest
 from games import GAME_OVER_SECONDS, Table, start_of_day
+from shots import Shot
 from store import DB_NAME, Store
 
 NOON = datetime(2026, 12, 3, 12, 0).timestamp()
@@ -31,6 +33,9 @@ class FakeShots:
     def skip(self) -> bool:
         self.calls.append("skip")
         return True
+
+    def add_listener(self, listener) -> None:
+        self.listener = listener
 
 
 ids = (f"command-{n:04d}" for n in itertools.count())
@@ -302,3 +307,173 @@ def test_a_command_that_fails_while_saving_changes_nothing(table, store, monkeyp
     with pytest.raises(OSError):
         send(table, "cancel")
     assert table.state == "setup" and table.version == v
+
+
+# --- the score (0002 step 4)
+
+DETECTOR_NOW = 5000.0  # the shot detector's own clock, unrelated to the table's
+
+
+def shot(shots: FakeShots, started_ago: float = 3.0, ended_ago: float = 0.0) -> None:
+    """The detector reports a shot that started and ended this many seconds ago."""
+    shots.listener(Shot(DETECTOR_NOW - started_ago, DETECTOR_NOW - ended_ago), DETECTOR_NOW)
+
+
+def score(table: Table) -> dict:
+    return table.view()["game"]["score"]
+
+
+def scores(table: Table) -> list[int]:
+    return [p["score"] for p in score(table)["players"]]
+
+
+def test_potted_and_foul_keep_the_score(table):
+    ana, bor = start(table, "Ana", "Bor")
+    ok(send(table, "pot", player=ana))
+    ok(send(table, "pot", player=ana))
+    ok(send(table, "foul", player=bor, kind="no_rail"))
+    s = score(table)
+    assert scores(table) == [2, 0]
+    assert [p["fouls"] for p in s["players"]] == [0, 1]
+    assert s["players"][1]["foul_kinds"] == {"no_rail": 1}
+    assert s["leader"] == ana and s["turn"] == ana  # no shot detected yet: still the breaker
+    assert s["last_tap"]["action"] == "foul" and s["last_tap"]["name"] == "Bor"
+
+
+def test_a_retried_potted_or_foul_counts_once(table):
+    ana, bor = start(table, "Ana", "Bor")
+    for _ in range(2):
+        send(table, "pot", command_id="pot-00000001", player=ana)
+        send(table, "foul", command_id="foul-0000001", player=bor)
+    assert scores(table) == [1, 0] and score(table)["players"][1]["fouls"] == 1
+
+
+def test_two_phones_scoring_at_once_both_count(table):
+    ana, bor = start(table, "Ana", "Bor")
+    seen = table.version  # both phones show the same score
+    ok(send(table, "pot", version=seen, player=ana))
+    ok(send(table, "pot", version=seen, player=bor))
+    assert scores(table) == [1, 1]
+
+
+def test_undo_takes_back_the_tap_it_names_not_a_newer_one(table):
+    ana, bor = start(table, "Ana", "Bor")
+    ok(send(table, "pot", player=ana))
+    shown = score(table)["last_tap"]["id"]  # what one phone shows as the last tap
+    ok(send(table, "pot", player=bor))  # someone else's newer tap
+    ok(send(table, "undo", tap=shown))
+    assert scores(table) == [0, 1]
+    assert score(table)["last_tap"]["player"] == bor
+
+
+def test_undoing_a_tap_twice_does_nothing_the_second_time(table):
+    ana, _ = start(table, "Ana", "Bor")
+    ok(send(table, "pot", player=ana))
+    ok(send(table, "pot", player=ana))
+    tap = score(table)["last_tap"]["id"]
+    ok(send(table, "undo", tap=tap))
+    v = table.version
+    assert send(table, "undo", tap=tap) == {"ok": True}  # from a second phone: nothing more to take back
+    assert table.version == v and scores(table) == [1, 0]
+
+
+def test_undo_needs_a_tap_of_this_game(table):
+    ana, bor = start(table, "Ana", "Bor")
+    ok(send(table, "pot", player=ana))
+    old = score(table)["last_tap"]["id"]
+    ok(send(table, "end", winner=ana))
+    ok(send(table, "rematch", breaker=bor))
+    assert send(table, "undo", tap=old) == {"ok": False, "error": "That tap isn't in this game."}
+    assert not send(table, "undo", tap=99999)["ok"]
+    assert not send(table, "undo", tap=str(old))["ok"]
+
+
+def test_scoring_needs_a_game_and_one_of_its_players(table):
+    assert send(table, "pot", player=1) == {"ok": False, "error": "No game is on."}
+    ana, bor = start(table, "Ana", "Bor")
+    assert not send(table, "pot", player=ana + bor + 1)["ok"]
+    assert not send(table, "pot")["ok"]
+    assert not send(table, "foul", player=ana, kind="kicked the table")["ok"]
+
+
+def test_a_detected_shot_moves_the_turn_on(table, shots):
+    ana, bor = start(table, "Ana", "Bor")
+    v = table.version
+    shot(shots)  # Ana breaks, nothing tapped
+    assert table.version == v + 1
+    assert score(table)["turn"] == bor and score(table)["shots"] == 1
+    ok(send(table, "pot", player=bor))  # a pot keeps the table, even when tapped after the balls stopped
+    shot(shots)
+    s = score(table)
+    assert s["turn"] == bor and s["run"] == 1
+
+
+def test_a_potted_tapped_while_the_balls_roll_counts_for_that_shot(table, shots, clock):
+    ana, _ = start(table, "Ana", "Bor")
+    clock.now += 10
+    ok(send(table, "pot", player=ana))  # tapped 1 s after the shot started, before it was over
+    clock.now += 2
+    shot(shots, started_ago=3.0)
+    assert score(table)["turn"] == ana
+
+
+def test_shots_count_only_while_a_game_is_on(table, shots):
+    shot(shots)
+    ok(send(table, "new_game"))
+    v = table.version
+    shot(shots)
+    assert table.version == v
+    ana, _ = add_players(table, "Ana", "Bor")
+    ok(send(table, "start"))
+    shot(shots, started_ago=60, ended_ago=30)  # balls that moved before the game started
+    assert score(table)["shots"] == 0 and score(table)["turn"] == ana
+
+
+def test_swap_turn_from_an_out_of_date_view_is_refused(table, shots):
+    ana, _ = start(table, "Ana", "Bor")
+    seen = table.version
+    shot(shots)  # the turn passed to Bor after the phone drew Ana at the table
+    assert send(table, "swap", version=seen) == {"ok": False, "conflict": True}
+    ok(send(table, "swap"))
+    s = score(table)
+    assert s["turn"] == ana
+    assert s["last_tap"]["action"] == "swap" and s["last_tap"]["player"] == ana
+
+
+def test_a_foul_gets_its_kind_with_a_second_tap(table):
+    ana, bor = start(table, "Ana", "Bor")
+    ok(send(table, "foul", player=bor))
+    tap = score(table)["last_tap"]["id"]
+    ok(send(table, "pot", player=ana))  # a newer tap doesn't get in the way
+    ok(send(table, "foul_detail", tap=tap, kind="double_hit"))
+    assert score(table)["players"][1]["foul_kinds"] == {"double_hit": 1}
+    pot = score(table)["last_tap"]["id"]
+    assert not send(table, "foul_detail", tap=pot, kind="other")["ok"]
+    ok(send(table, "undo", tap=tap))
+    assert not send(table, "foul_detail", tap=tap, kind="other")["ok"]
+
+
+def test_snooker_scores_points_by_ball_and_penalty(table):
+    ana, _ = start(table, "Ana", "Bor", kind="snooker")
+    assert send(table, "pot", player=ana) == {"ok": False, "error": "Which ball?"}
+    ok(send(table, "pot", player=ana, ball="red"))
+    ok(send(table, "pot", player=ana, ball="black"))
+    ok(send(table, "foul", player=ana))  # 4 points to Bor unless changed
+    assert scores(table) == [8, 4]
+    tap = score(table)["last_tap"]["id"]
+    ok(send(table, "foul_detail", tap=tap, penalty=7))
+    assert scores(table) == [8, 7] and score(table)["last_tap"]["penalty"] == 7
+    assert not send(table, "foul_detail", tap=tap, penalty=3)["ok"]
+    assert not send(table, "foul", player=ana, penalty=8)["ok"]
+
+
+def test_the_score_survives_a_restart_and_shows_after_the_game(store, shots, clock):
+    table = Table(store, shots, clock=clock)
+    _, bor = start(table, "Ana", "Bor")
+    ok(send(table, "pot", player=bor))
+    shot(shots)
+    restarted = Table(store, FakeShots(), clock=clock)
+    assert scores(restarted) == [0, 1] and score(restarted)["shots"] == 1
+    ok(send(restarted, "end", winner=bor))
+    last = restarted.view()["last"]["score"]
+    assert [p["score"] for p in last["players"]] == [0, 1] and last["leader"] == bor

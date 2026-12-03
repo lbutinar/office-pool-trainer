@@ -59,7 +59,10 @@ What shapes the answers:
    - *Swap turn* on the remote fixes a missed or extra detection. Like every command, it carries a command id and
      a state version (0002 point 4).
 
-   Each shot is saved (game, number, player, start and end time, potted, foul). That gives pot rate (pots per
+   Each shot is saved (game, number, player, start and end time, potted, foul).
+   *Changed on 3 December 2026, with the score:* only the shot's start and end time are saved. Its number, its
+   player and what was potted or fouled follow from the shots and the taps (`score.py`), so an *Undo* or a *Swap
+   turn* also puts right who played every later shot. That gives pot rate (pots per
    shot), best run (pots in one visit) and shots per game. These stats are only as good as shot detection, so they
    appear on the game-over screen first and go on the leaderboard once detection works reliably at the table.
 7. **Rating instead of win rate** at the top of the leaderboard. This changes 0002 point 7. It is Elo:

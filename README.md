@@ -57,7 +57,8 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 - [ ] Check that a phone on the office Wi-Fi reaches the table PC (needed for the remote, see
   [docs/deployment.md](docs/deployment.md#phones-on-the-office-wi-fi))
 - [x] Second version, step 3: the phone remote, players and games
-- [ ] Then the score, the leaderboard with ratings, and daily backups (drills after that)
+- [x] Second version, step 4: the score, fouls and turns
+- [ ] Then the leaderboard with ratings, and daily backups (drills after that)
 
 ## How you can help
 Get involved. Bring ideas for drills, features and what the screen should show, test the early versions
@@ -83,12 +84,20 @@ it goes back to live by itself. Press `d` for the stage 1 view instead: the whol
 ### The phone remote
 Under the table picture, the screen shows a QR code. Scan it with a phone on the office Wi-Fi to open the
 remote (`http://<table PC>:8000/`): *Start game*, choose 8-ball, 9-ball or snooker, tap two players (or *Add
-player* and type a name), choose who breaks, and *Start*. During the game the screen shows the players, today's
-tally between them and the game clock; the remote has *Replay last shot*, *Skip* and *End game*, which asks who
-won (or *No result* for an abandoned game). After a game the screen shows the result for 20 seconds, and the
+player* and type a name), choose who breaks, and *Start*. During the game the screen shows the players with their
+score, today's tally between them and the game clock; the remote has *Replay last shot*, *Skip* and *End game*,
+which asks who won (or *No result* for an abandoned game). After a game the screen shows the result for 20 seconds, and the
 remote offers *Rematch* with the same players. Any number of phones can be remotes at once; a tap sent from an
 out-of-date view is refused and the phone redraws (see
 [decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md), point 4).
+
+**Keeping score.** Tap *Potted* under the player who potted a ball (in snooker, the ball's colour) and *Foul*
+under the player who fouled; then, if you like, tap what kind of foul it was (in snooker also the penalty, 4
+points unless you change it). *Undo* takes back the last tap shown above it. You don't need to tap after a miss:
+the app sees each shot, and when the balls stop with no *Potted* for the player at the table, or with a foul,
+the table passes to the other player. The screen marks the player at the table with a green edge, with their
+run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it right (see
+[decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
 
 Players and games are kept in a SQLite database in `--data` (default `data` next to the app, ignored by git;
 the table PC keeps it in `C:\apps\office-pool-trainer\data`). Phones only reach the remote when the app
