@@ -49,6 +49,14 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    The script also adds the Windows Firewall rule that lets phones reach the remote (see
    [Phones on the office Wi-Fi](#phones-on-the-office-wi-fi)). `-LocalOnly` keeps the app on this PC instead.
 
+   **Run it again when a deploy says so.** A deploy restarts the app task but never sets it up again, so when
+   the script starts setting up something new (as it did when phones got the remote), the PC keeps the old
+   setup until someone runs the script again. The script records which setup it ran (the number in
+   `scripts\app-task-version.txt`, copied to `config\`), and every deploy compares it with its own. If it is
+   older, the deploy's page in GitHub Actions shows the warning *Table PC setup is out of date* until you run the
+   script again, with the same options as before. Whoever changes `install-app-task.ps1` to set up something
+   new raises that number in the same PR.
+
    The kiosk window has no title bar. The controls bar along the top of the screen has *Minimise* and
    *Close*, as well as replay and live. `Alt+F4` closes it too. The script also
    puts a **Pool trainer screen** shortcut on the desktop, which opens the screen again after it was closed.

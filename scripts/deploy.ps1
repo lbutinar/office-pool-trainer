@@ -35,6 +35,21 @@ function Assert-LastExit([string]$what, [int]$maxOk = 0) {
     if ($LASTEXITCODE -gt $maxOk) { throw "$what failed (exit code $LASTEXITCODE)" }
 }
 
+# A warning on the deploy's page in GitHub Actions too, not only in its log. The logs of this public repo are
+# public, so a warning never names the PC's settings (camera addresses, network).
+function Write-DeployWarning([string]$title, [string]$message) {
+    Write-Warning $message
+    Write-Host "::warning title=$title::$message"
+}
+
+# The setup version in scripts\app-task-version.txt: the last line that is just a number, 0 if there is none.
+function Get-SetupVersion([string]$path) {
+    if (-not (Test-Path $path)) { return 0 }
+    $number = Get-Content $path | Where-Object { $_ -match '^\s*\d+\s*$' } | Select-Object -Last 1
+    if ($number) { return [int]$number.Trim() }
+    return 0
+}
+
 Write-Host "Deploying $repo to $AppDir"
 New-Item -ItemType Directory -Force -Path $AppDir, (Join-Path $AppDir 'config') | Out-Null
 
@@ -68,6 +83,16 @@ if ($task) {
     Start-ScheduledTask -TaskName $TaskName
     Write-Host "Restarted task '$TaskName'"
 } else {
-    Write-Warning "Scheduled task '$TaskName' not found, so the app was not restarted. Run scripts\install-app-task.ps1 once."
+    Write-DeployWarning 'App task not found' "Scheduled task '$TaskName' not found, so the app was not restarted. Run scripts\install-app-task.ps1 once."
+}
+
+# 4. A deploy restarts the task but never sets it up again. When install-app-task.ps1 sets up more than it did
+# when it last ran here (for example phones reaching the remote), say so until someone runs it again.
+$wanted = Get-SetupVersion (Join-Path $repo 'scripts\app-task-version.txt')
+$done = Get-SetupVersion (Join-Path $AppDir 'config\app-task-version.txt')
+if ($task -and $done -lt $wanted) {
+    Write-DeployWarning 'Table PC setup is out of date' ("The app task was set up by an older install-app-task.ps1 " +
+        "(setup $done, this version needs $wanted). Run scripts\install-app-task.ps1 again in an administrator " +
+        'PowerShell, with the same options as before. See docs/deployment.md.')
 }
 Write-Host "Deployed $version"
