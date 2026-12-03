@@ -3,6 +3,9 @@
 One rule: **nobody commits directly to `main`.** Everything goes through a pull request. This is enforced
 on GitHub (branch protection), so it applies to everyone, every time.
 
+By taking part you agree to the [code of conduct](CODE_OF_CONDUCT.md). Found a security problem? Don't
+open an issue; follow [SECURITY.md](SECURITY.md).
+
 ## Day to day
 0. Check there is an issue for it (or open one for anything non-trivial).
 1. `git switch main && git pull`
