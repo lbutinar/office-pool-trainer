@@ -32,4 +32,27 @@ it opens in about 3 seconds. We don't use it.
 ## Pointing it the right way
 - Upside down? Add `--rotate 180`.
 - The fisheye image is a circle. Once the camera hangs over the table, use `--crop x,y,w,h` to cut the
-  picture down to the table. Straightening the fisheye curve comes with ball tracking (stage 3).
+  picture down to the table.
+
+## Straightening the fisheye curve
+`--straighten` takes the curve out, so the cushions come out straight instead of bowed. Keep `--crop` as it
+was, in the camera's own pixels: the straightened picture shows the cropped part, out to the middle of each
+side of the crop (its corners show a little more of the floor). The table PC runs with
+`--crop 460,290,1040,740 --straighten`.
+
+- The lens model: an "equidistant" fisheye, 498 pixels per radian, centred at **966.7, 603.7** in the
+  1920x1080 image. The centre is not the middle of the image: it sits about 60 px lower. Fitted on
+  3 December 2026 on a full frame: each candidate lens straightened the picture, and the one where all four
+  cushions came out flattest won (each within 5 px of straight, and square to within 0.25 degrees).
+- A first try assumed the centre was the middle of the image. The top cushion then still bowed by about
+  30 px and the table looked narrower at the far end. A wrong lens centre looks like a tilted camera.
+- If the camera is moved or replaced, fit it again: `--lens-centre X,Y` and `--lens-focal` set the lens
+  (smaller focal straightens more). A full frame shows the lens's image circle, which helps find the
+  centre roughly.
+- `--tilt DEGREES` is for a camera that really hangs tilted towards one end of the table, so the table
+  looks narrower at one end even with the lens right. More widens the top of the picture. Ours does not need
+  it.
+- `--straighten 0.7` keeps a little of the curve. The edges are then stretched less, so balls near the
+  cushions stay rounder and sharper. `1` (the default) makes straight lines straight.
+- It costs about 5 ms a frame (1080p camera, the crop above), and the straightened picture is larger
+  (about 1600x930), so JPEG takes a few ms more.
