@@ -5,11 +5,17 @@ come from `/stream/<feed>/<view>`: an MJPEG stream, which a browser shows in a p
 updating. The buffers already hold JPEG frames, so they are sent as they are. The views are `live`, `replay`
 (the fixed delay of stage 1) and `shot` (the shot being replayed, see `shot_replay.py`, in step on every
 camera).
+
+The phone remote is `/` (`static/remote.html`). It sends commands to `/api/command` and waits for changes on
+`/api/table?after=<version>`, which answers as soon as the state's version moves on (or after a while with
+the same view). The screen gets the same view in `/api/status`, and `/qr.svg` is the QR code that opens the
+remote.
 """
 
 from __future__ import annotations
 
 import asyncio
+import io
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -17,10 +23,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Protocol
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+import segno
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg
+from games import Table
 from shot_replay import ShotReplay
+from store import Store
 from window import ScreenWindow
 
 STATIC = Path(__file__).parent / "static"
@@ -30,6 +39,8 @@ NO_CACHE = {"Cache-Control": "no-cache"}  # pick up new page code right after a 
 WINDOW_ACTIONS = ("minimise", "close")
 LOCAL_HOSTS = frozenset({"127.0.0.1", "::1"})
 CONTROL_HEADER = "X-Screen-Control"
+WAIT_LONGEST = 20.0  # seconds a remote's /api/table waits for a change before answering with the same view
+WAIT_STEP = 0.1
 
 Item = Frame | bytes
 
@@ -112,6 +123,13 @@ def feed_status(feed: StreamFeed, now: float) -> dict:
     }
 
 
+def qr_svg(text: str) -> bytes:
+    """A QR code for `text`, black on white, as an SVG that scales to any size."""
+    out = io.BytesIO()
+    segno.make(text, error="m").save(out, kind="svg", border=2, xmldecl=False, omitsize=True)
+    return out.getvalue()
+
+
 def create_app(
     table: StreamFeed,
     stroke: StreamFeed | None = None,
@@ -120,14 +138,20 @@ def create_app(
     clock: Callable[[], float] = time.monotonic,
     shots: ShotReplay | None = None,
     window: ScreenWindowControl | None = None,
+    games: Table | None = None,
+    remote_url: str = "http://localhost:8000/",
+    wait_longest: float = WAIT_LONGEST,
 ) -> FastAPI:
     """Build the web app. The feeds are started when the server starts and stopped when it stops.
 
     `shots` replays the shots detected on the table feed; it must be watching that feed's frames (see
-    `web.py`). Without it, no shots are replayed.
+    `web.py`). Without it, no shots are replayed. `games` is the game state with its database; without it,
+    games are kept in memory only. `remote_url` is where phones open the remote (the QR code).
     """
     shots = shots or ShotReplay(clock=clock)
     window = window if window is not None else ScreenWindow()
+    games = games if games is not None else Table(Store(":memory:"), shots)
+    qr = qr_svg(remote_url)
     feeds = {f.name: f for f in (table, stroke) if f is not None}
     started = uuid.uuid4().hex  # changes on every restart, so the page knows to reload itself
     static_files = {p.name for p in STATIC.iterdir() if p.is_file()}
@@ -144,8 +168,8 @@ def create_app(
     app = FastAPI(title="Office pool trainer", lifespan=lifespan, docs_url=None, redoc_url=None)
 
     @app.get("/", include_in_schema=False)
-    def home() -> RedirectResponse:
-        return RedirectResponse("/screen")
+    def remote() -> FileResponse:
+        return FileResponse(STATIC / "remote.html", headers=NO_CACHE)
 
     @app.get("/screen", include_in_schema=False)
     def screen() -> FileResponse:
@@ -166,7 +190,33 @@ def create_app(
             "feeds": {name: feed_status(f, now) for name, f in feeds.items()},
             "shots": shots.status(now),
             "window_controls": window.available,
+            "table": games.view(),
+            "remote_url": remote_url,
         }
+
+    @app.get("/api/table")
+    async def table_view(after: int | None = None) -> dict:
+        """The game state for the remote. With `after`, waits until the version is a different one, at most
+        `wait_longest` seconds, so a phone sees a change at once without asking many times a second."""
+        if after is not None:
+            waited = 0.0
+            while games.version == after and waited < wait_longest:
+                await asyncio.sleep(WAIT_STEP)
+                waited += WAIT_STEP
+        return {"started": started, **games.view()}
+
+    @app.post("/api/command")
+    def command(body: dict = Body(...)) -> dict:  # noqa: B008
+        """A tap on a remote. See games.Table.command for the answer; the current view comes with it."""
+        try:
+            answer = games.command(body)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from None
+        return {**answer, "view": games.view()}
+
+    @app.get("/qr.svg", include_in_schema=False)
+    def qr_code() -> Response:
+        return Response(qr, media_type="image/svg+xml")
 
     @app.post("/api/shots/replay")
     def replay_last_shot() -> dict:

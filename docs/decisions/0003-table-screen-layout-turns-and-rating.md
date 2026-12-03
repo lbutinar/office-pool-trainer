@@ -30,6 +30,13 @@ What shapes the answers:
 
    The stroke camera stays in the right column for the whole game. We look at this again after testing at the
    table.
+
+   *Changed on 3 December 2026, after trying the screen at the table:* the table picture should be as big as
+   possible, so the strip is one slim row (16 vh, about 170 px) instead of 440 px, and the table gets all the
+   height above it (about 1660 x 900 without a stroke camera, instead of 1170 x 640). The strip holds the names,
+   today's tally, the clock and a small QR code side by side; the score and the last tap (step 4) have to fit in
+   that row too. When the table is free, the QR code is 13 vh instead of a large square. The screen's controls
+   bar is always shown, as a slim row above the pictures, instead of appearing over them.
 2. **Replay of every shot**, as in 0002 point 6. During a replay both camera pictures get the amber replay frame
    and label (the replay colour used today), the live table moves to a small inset at the top right (the bottom is
    taken by the score), and a bar shows the position, speed and time. The score strip stays.

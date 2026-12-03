@@ -13,6 +13,11 @@
   deploys: the page reconnects and reloads by itself. A desktop shortcut, "Pool trainer screen", opens
   the screen again after someone closes it.
 
+  The web app listens on the office network (--host 0.0.0.0) so phones can open the remote, and the script
+  adds a Windows Firewall rule that lets them in on port -Port, on private networks only. -LocalOnly keeps the
+  app on this PC (no remote from phones) and removes the rule. Players and games are kept in <AppDir>\data,
+  which a deploy never touches.
+
   -Screen window: the old OpenCV window (replay\replay.py, full screen). The Edge task and the shortcut
   are removed.
 
@@ -29,6 +34,8 @@
   Replay delay in seconds, passed as --delay.
 .PARAMETER Port
   Port of the web app (web screen only).
+.PARAMETER LocalOnly
+  Listen on this PC only (web screen): phones can't open the remote. Removes the firewall rule.
 .PARAMETER ExtraArgs
   Any other options of web.py or replay.py, for example '--rotate 180 --crop 100,0,1080,720'.
 .PARAMETER Browser
@@ -43,6 +50,7 @@ param(
     [string]$Stroke = '',
     [int]$Delay = 10,
     [int]$Port = 8000,
+    [switch]$LocalOnly,
     [string]$ExtraArgs = '',
     [string]$Browser = (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe')
 )
@@ -60,12 +68,28 @@ if ($Screen -eq 'web') {
     # pythonw: no console window popping up over the screen when a deploy restarts the app.
     $python = Join-Path $AppDir '.venv\Scripts\pythonw.exe'
     $log = Join-Path $AppDir 'logs\web.log'
-    $arguments = '"{0}" {1} --port {2} --log-file "{3}"' -f (Join-Path $app 'replay\web.py'), $cameraArgs, $Port, $log
+    $data = Join-Path $AppDir 'data'
+    $arguments = '"{0}" {1} --port {2} --log-file "{3}" --data "{4}"' -f (Join-Path $app 'replay\web.py'), $cameraArgs, $Port, $log, $data
+    if (-not $LocalOnly) { $arguments += ' --host 0.0.0.0' }
 } else {
     $python = Join-Path $AppDir '.venv\Scripts\python.exe'
     $arguments = '"{0}" {1} --fullscreen' -f (Join-Path $app 'replay\replay.py'), $cameraArgs
 }
 if ($ExtraArgs) { $arguments += " $ExtraArgs" }
+
+# Phones reach the remote over the office Wi-Fi: let them in on the app's port, on private networks only
+# (decision record 0002). Get-NetConnectionProfile must show the office network as Private.
+$ruleName = 'Office pool trainer'
+Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+if ($Screen -eq 'web' -and -not $LocalOnly) {
+    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $Port `
+        -Profile Private -Action Allow | Out-Null
+    Write-Host "Firewall rule '$ruleName' lets phones on private networks reach port $Port."
+    $private = Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Private'
+    if (-not $private) {
+        Write-Warning 'No network is set to Private, so phones are kept out. See docs/deployment.md.'
+    }
+}
 
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited

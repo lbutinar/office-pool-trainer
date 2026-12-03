@@ -36,7 +36,7 @@ So a replay starts about 1.5 s after the last ball stops. Every camera keeps the
 (20 s) in memory for this, about 200 MB per camera at 1080p. Finding the balls costs about 6 ms per frame.
 
 On the screen, `r` plays the last shot again and `space` skips a replay; the controls bar has the same
-buttons. Later the phone remote gets *Replay last shot* and *Skip* too.
+buttons, and so does the phone remote.
 
 ## What fools it
 - **Balls hidden for a moment.** A player's arm or body over a ball hides it; when it shows again in the

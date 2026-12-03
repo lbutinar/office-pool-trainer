@@ -9,6 +9,7 @@
     .venv\    Python environment
     config\   local settings; never touched by a deploy
     logs\     the web app's log (web.log)
+    data\     the database of players and games; never touched by a deploy
     edge-profile\  the screen browser's own Edge profile
     deployed-version.txt   commit that is currently deployed
   If the scheduled task (see install-app-task.ps1) exists, it is restarted, so the app comes back in
@@ -52,12 +53,12 @@ if (-not (Test-Path $python)) {
 }
 & $python -m pip install --disable-pip-version-check -q -r (Join-Path $repo 'requirements.txt')
 Assert-LastExit 'pip install'
-& $python -c 'import cv2, fastapi, uvicorn'
-Assert-LastExit 'import check (cv2, fastapi, uvicorn)'
+& $python -c 'import cv2, fastapi, uvicorn, segno'
+Assert-LastExit 'import check (cv2, fastapi, uvicorn, segno)'
 
 # 3. Swap the files and start the app again.
 # robocopy: exit codes 0-7 mean success, 8 and above mean failure.
-robocopy $repo $app /MIR /NFL /NDL /NJH /NJS /NP /XD .git .github .venv __pycache__ .pytest_cache .ruff_cache tests docs .githooks /XF .sensitive-patterns
+robocopy $repo $app /MIR /NFL /NDL /NJH /NJS /NP /XD .git .github .venv __pycache__ .pytest_cache .ruff_cache tests docs .githooks data /XF .sensitive-patterns
 Assert-LastExit 'copy' 7
 
 $version = (git -C $repo rev-parse --short HEAD)

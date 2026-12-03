@@ -1,0 +1,137 @@
+/* Phone remote. Dark like the table screen; buttons big enough for a thumb while the other hand holds a cue. */
+:root {
+  --bg: #0e100f;
+  --raise: #1b1f1d;
+  --line: #2b2f2d;
+  --text: #f1f1ec;
+  --muted: #989c96;
+  --live: rgb(60 220 60);
+  --replay: rgb(255 170 0);
+  --go: #1f5d3c;
+  --danger: #ff5a4e;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.35 "Segoe UI", system-ui, -apple-system, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+header { display: grid; gap: 2px; }
+header .over {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+header .over:empty { display: none; }
+h1 { margin: 0; font-size: 24px; font-weight: 700; overflow-wrap: anywhere; }
+
+main { display: grid; gap: 10px; align-content: start; }
+
+h2 {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--raise);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:active:not(:disabled) { filter: brightness(1.3); }
+button:disabled { opacity: 0.45; }
+button em { font-style: normal; font-weight: 400; font-size: 13px; color: var(--muted); }
+
+button.go { justify-content: center; min-height: 60px; background: var(--live); color: #021; font-size: 18px; }
+button.go:disabled { background: var(--raise); color: var(--muted); opacity: 1; }
+button.quiet { justify-content: center; background: transparent; border: 1px solid var(--line); color: var(--muted); }
+button.picked { outline: 2px solid var(--live); outline-offset: -2px; }
+button.add { justify-content: center; background: transparent; border: 1px dashed #3a3f3c; color: var(--muted); }
+button.end { justify-content: center; background: transparent; border: 1.5px solid var(--danger); color: var(--danger); }
+
+.row { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: 8px; }
+.row button { justify-content: center; text-align: center; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button {
+  width: auto;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+}
+.chips button[aria-pressed="true"] { background: var(--text); color: #000; border-color: var(--text); }
+
+.players { display: grid; gap: 8px; }
+
+form.name { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+form.name input {
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--raise);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px; /* 16px or more: iPhones don't zoom in on the field */
+}
+form.name button { width: auto; justify-content: center; background: var(--go); }
+
+.versus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #161917;
+}
+.versus span { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
+.versus span:last-child { text-align: right; }
+.versus b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.versus small { display: block; font-size: 12px; font-weight: 400; color: var(--live); }
+
+#note { margin: 0; min-height: 1.3em; color: var(--replay); font-size: 14px; }
+#offline {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0;
+  padding: 12px max(16px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-bottom));
+  background: #3a2a00;
+  color: var(--replay);
+  text-align: center;
+}
+#offline[hidden] { display: none; }

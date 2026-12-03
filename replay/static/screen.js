@@ -3,6 +3,8 @@
 // (the `shot` streams, in step on every camera), then returns to live by itself. The fixed delay of stage 1
 // (key d) and live only (key l) are still there. NO SIGNAL when a camera is gone. After a deploy the server
 // restarts; the page reconnects and reloads itself so new page code is picked up.
+// Under the table, the strip shows what the table is doing (games.py): a QR code for the phone remote while
+// it is free, the game being set up, the players and today's tally during a game, and the result after it.
 "use strict";
 
 const POLL_MS = 250; // a replay starts at most this long after the server found the shot
@@ -86,7 +88,138 @@ function render(status) {
   show(panels.inset, "table", inset ? { view: "live", caption: "LIVE", color: "live" } : { view: null, caption: "" });
 
   showProgress(main.color === "replay" ? shotReplay(status) : null);
-  if (!controls.hidden) updateControls();
+  renderStrip(status);
+  updateControls();
+}
+
+// --- The strip under the table. Rebuilt only when what it shows changes; the game clock ticks on its own.
+
+const strip = $("#strip");
+let stripKey = null;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, props);
+  for (const child of children) if (child !== null && child !== undefined) node.append(child);
+  return node;
+}
+
+function minutes(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = String(Math.floor(seconds % 60)).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function qr(cls = "qr") {
+  return el("img", { className: cls, src: `/qr.svg?run=${started}`, alt: "QR code for the remote" });
+}
+
+function remoteNote(status) {
+  // Phones can't open localhost: say how to fix it instead of showing a code that leads nowhere.
+  return status.remote_url.includes("//localhost") ? "Remote only on this PC (start the app with --host 0.0.0.0)" : null;
+}
+
+function playerBox(name, meta, right = false) {
+  const box = el("div", { className: `player${right ? " right" : ""}${name ? "" : " empty"}` });
+  box.append(el("p", { className: "name", textContent: name || "…" }));
+  box.append(el("p", { className: "meta", textContent: meta || " " }));
+  return box;
+}
+
+function middle(kind, tally, clockText) {
+  return el(
+    "div",
+    { className: "middle" },
+    el("p", { className: "kind", textContent: kind }),
+    tally ? el("p", { className: "tally", textContent: tally }) : null,
+    el("p", { className: "clock", textContent: clockText }),
+  );
+}
+
+// A small QR code at the end of the strip during a game, so others can join in on their phones.
+function remoteBox() {
+  return el("div", { className: "remote" }, qr(), el("p", { textContent: "Remote" }));
+}
+
+function freeStrip(t, status) {
+  const sub = el("p", { className: "sub", textContent: `Scan to start a game · ${remoteNote(status) || status.remote_url}` });
+  const text = el("div", {}, el("p", { className: "big", textContent: "Table's free" }), sub);
+  const last = t.last;
+  if (last) {
+    const [a, b] = last.players;
+    const winner = last.players.find((p) => p.id === last.winner);
+    const result = winner
+      ? `${winner.name} beat ${winner.id === a.id ? b.name : a.name}`
+      : `${a.name} vs ${b.name}, no result`;
+    text.append(
+      el("p", { className: "sub" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
+    );
+  }
+  return el("div", { className: "free" }, qr(), text);
+}
+
+function setupStrip(t) {
+  const s = t.setup;
+  const name = (id) => (t.players.find((p) => p.id === id) || {}).name;
+  const meta = (id) => (id !== undefined && id === s.breaker ? "breaks" : null);
+  return el(
+    "div",
+    { className: "game" },
+    playerBox(name(s.picked[0]), meta(s.picked[0])),
+    middle(`New game · ${s.kind}`, null, "Choose on the remote"),
+    playerBox(name(s.picked[1]), meta(s.picked[1]), true),
+    remoteBox(),
+  );
+}
+
+function playingStrip(t) {
+  const g = t.game;
+  const [a, b] = g.players;
+  const meta = (p) => (p.id === g.breaker ? "broke" : null);
+  const clock = middle(`${g.kind} · today`, `${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed));
+  clock.querySelector(".clock").dataset.clock = "game";
+  return el("div", { className: "game" }, playerBox(a.name, meta(a)), clock, playerBox(b.name, meta(b), true), remoteBox());
+}
+
+function overStrip(t) {
+  const last = t.last;
+  const [a, b] = last.players;
+  const winner = last.players.find((p) => p.id === last.winner);
+  const loser = winner && (winner.id === a.id ? b : a);
+  const tally = (pair) => (winner && winner.id === b.id ? `${pair[1]} – ${pair[0]}` : `${pair[0]} – ${pair[1]}`);
+  return el(
+    "div",
+    { className: "over" },
+    el("p", { className: "k", textContent: `Game over · ${last.kind}` }),
+    el("p", { className: "who", textContent: winner ? `${winner.name} wins` : "No result" }),
+    el(
+      "p",
+      { className: "vs" },
+      winner ? "beat " : `${a.name} vs ${b.name} · `,
+      winner ? el("b", { textContent: loser.name }) : null,
+      ` in ${minutes(last.duration)} · today `,
+      el("b", { textContent: tally(last.today) }),
+      " · all time ",
+      el("b", { textContent: tally(last.all_time) }),
+    ),
+  );
+}
+
+function renderStrip(status) {
+  const t = status.table;
+  const { elapsed, ...game } = t.game || {};
+  const key = JSON.stringify([started, status.remote_url, t.state, t.version, t.game_over, game, t.last && t.last.id]);
+  if (key !== stripKey) {
+    stripKey = key;
+    let content;
+    if (t.state === "setup") content = setupStrip(t);
+    else if (t.state === "playing") content = playingStrip(t);
+    else if (t.game_over && t.last) content = overStrip(t);
+    else content = freeStrip(t, status);
+    strip.replaceChildren(content);
+  }
+  const clock = strip.querySelector('[data-clock="game"]');
+  if (clock && t.game) clock.textContent = minutes(t.game.elapsed);
 }
 
 // --- Replay bar: how far the replay is, moved smoothly between status updates.
@@ -149,10 +282,11 @@ async function shotCommand(action) {
   }
 }
 
-// --- Controls: a bar that shows when someone moves the mouse (or presses Esc) and hides again by itself.
-// Kiosk mode has no title bar, so Minimise and Close ask the app to do it (see window.py).
+// --- Controls: a bar that always shows above the pictures. The mouse pointer shows when someone moves the
+// mouse and hides again by itself. Kiosk mode has no title bar, so Minimise and Close ask the app to do it
+// (see window.py).
 
-const CONTROLS_HIDE_MS = 4000;
+const POINTER_HIDE_MS = 4000;
 const controls = $("#controls");
 let hideTimer = null;
 
@@ -198,26 +332,22 @@ function note(text) {
   controls.querySelector(".note").textContent = text;
 }
 
-function showControls() {
-  if (controls.hidden) {
-    note("");
-    updateControls();
-    controls.hidden = false;
-    document.body.classList.add("pointer");
-  }
+// Someone is using the mouse or keyboard: show the pointer until they stop for a few seconds.
+function showPointer() {
+  document.body.classList.add("pointer");
   clearTimeout(hideTimer);
-  hideTimer = setTimeout(hideControls, CONTROLS_HIDE_MS);
+  hideTimer = setTimeout(hidePointer, POINTER_HIDE_MS);
 }
 
-function hideControls() {
+function hidePointer() {
   clearTimeout(hideTimer);
   if (controls.matches(":hover")) {
-    hideTimer = setTimeout(hideControls, CONTROLS_HIDE_MS); // still pointing at it
+    hideTimer = setTimeout(hidePointer, POINTER_HIDE_MS); // still pointing at a button
     return;
   }
   if (controls.contains(document.activeElement)) document.activeElement.blur();
-  controls.hidden = true;
   document.body.classList.remove("pointer");
+  note("");
 }
 
 async function windowAction(action) {
@@ -231,10 +361,10 @@ async function windowAction(action) {
       const body = await response.json().catch(() => ({}));
       throw new Error(body.detail || `status ${response.status}`);
     }
-    hideControls();
+    hidePointer();
   } catch (error) {
     note(`Could not ${action} (${error.message}). Alt+F4 closes the screen.`);
-    showControls();
+    showPointer();
   }
 }
 
@@ -243,25 +373,19 @@ controls.addEventListener("click", (event) => {
   if (!button) return;
   const action = button.dataset.action;
   if (!setMode(action)) windowAction(action);
-  showControls();
+  showPointer();
 });
 
 document.addEventListener("mousemove", (event) => {
   // The browser sends a move without movement when the page (re)loads under a resting mouse: not a person.
-  if (event.movementX || event.movementY) showControls();
+  if (event.movementX || event.movementY) showPointer();
 });
-document.addEventListener("pointerdown", showControls);
+document.addEventListener("pointerdown", showPointer);
 
 const KEYS = { a: "shots", d: "delay", l: "live", i: "inset", r: "replay-shot", " ": "skip" };
 
 document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
-  if (key === "escape") {
-    if (controls.hidden) showControls();
-    else hideControls();
-    return;
-  }
-  if (!controls.hidden) showControls(); // keep it up while someone uses the keyboard on it
   if (key in KEYS) {
     if (key === " ") event.preventDefault(); // space would also press the focused button
     setMode(KEYS[key]);
@@ -276,4 +400,5 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+updateControls();
 poll();

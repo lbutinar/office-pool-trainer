@@ -2,6 +2,7 @@
 
 Shows the table live, with the stroke camera on the right if there is one. When a shot ends (the balls
 moved, then the table was still again), it plays the shot back once at normal speed, then returns to live.
+Phones are the remote: they open http://<this PC>:8000/ from the QR code on the screen to start games.
 The fixed delay of `replay.py`, which it is replacing, is a key away. Open http://localhost:8000/screen once
 it runs. Without any camera, try `--camera test`: its ball is hit every 11 s. Run
 `python replay/web.py --help` for the options.
@@ -17,11 +18,14 @@ os.environ.setdefault("OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS", "0")
 
 import argparse  # noqa: E402
 import logging  # noqa: E402
+import socket  # noqa: E402
 import sys  # noqa: E402
+from collections.abc import Callable  # noqa: E402
 from logging.handlers import RotatingFileHandler  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import uvicorn  # noqa: E402
+from games import Table  # noqa: E402
 from options import (  # noqa: E402
     add_camera_options,
     add_shot_options,
@@ -32,12 +36,17 @@ from options import (  # noqa: E402
 )
 from shot_replay import ShotReplay  # noqa: E402
 from shots import ShotDetector  # noqa: E402
+from store import DB_NAME, Store  # noqa: E402
 from webapp import create_app  # noqa: E402
 
 log = logging.getLogger("web")
 
+# Next to the repo for development (git ignores it). The table PC passes a folder a deploy never replaces.
+DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
+ANY_HOST = "0.0.0.0"  # noqa: S104
+
 KEYS = (
-    "Esc controls (or move the mouse)   a shot replays   d fixed delay   l live   r replay last shot   "
+    "a shot replays   d fixed delay   l live   r replay last shot   "
     "space skip replay   i live inset on/off   f full screen on/off (keys work on the page)"
 )
 
@@ -52,6 +61,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--port", type=int, default=8000, help="port to listen on (default 8000)")
     p.add_argument("--log-file", help="log to this file (kept to about 4 MB) instead of the console")
+    p.add_argument(
+        "--data",
+        default=str(DEFAULT_DATA),
+        help="folder for the database of players and games (default: data next to the app; the table PC "
+        "keeps it outside the folder a deploy replaces)",
+    )
+    p.add_argument(
+        "--remote-url",
+        help="address phones open for the remote, shown as a QR code (default: this PC's address on the "
+        "network, found by itself)",
+    )
     add_shot_options(p)
     args = p.parse_args(argv)
     check_camera_options(p, args)
@@ -59,6 +79,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if not 1 <= args.port <= 65535:
         p.error("--port must be 1 to 65535")
     return args
+
+
+def network_address() -> str | None:
+    """This PC's address on the local network, or None. Asks which way a packet would leave; sends nothing."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))
+            address = s.getsockname()[0]
+        except OSError:
+            return None
+    return None if address.startswith("127.") else address
+
+
+def remote_url(
+    host: str, port: int, given: str | None = None, find: Callable[[], str | None] = network_address
+) -> str:
+    """Where phones open the remote. Only this PC can open it when the app listens on 127.0.0.1."""
+    if given:
+        return given
+    if host == ANY_HOST:
+        host = find() or "localhost"
+    elif host in ("127.0.0.1", "::1"):
+        host = "localhost"
+    return f"http://{host}:{port}/"
 
 
 def setup_logging(log_file: str | None) -> None:
@@ -80,9 +124,18 @@ def main() -> None:
     shot, clip = shot_settings(args)
     shots = ShotReplay(ShotDetector(shot), clip, history=args.history)
     table, stroke = make_feeds(args, history=args.history, on_table_frame=shots.on_frame)
-    app = create_app(table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85, shots=shots)
-    shown_host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host  # noqa: S104
+    store = Store(Path(args.data) / DB_NAME)
+    games = Table(store, shots)
+    remote = remote_url(args.host, args.port, args.remote_url)
+    app = create_app(
+        table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85, shots=shots, games=games,
+        remote_url=remote,
+    )  # fmt: skip
+    shown_host = "localhost" if args.host in ("127.0.0.1", ANY_HOST) else args.host
     log.info("Screen at http://%s:%d/screen   Keys: %s", shown_host, args.port, KEYS)
+    log.info("Remote at %s   Database %s", remote, store.path)
+    if args.host not in (ANY_HOST, "::") and not args.remote_url:
+        log.info("Phones can't reach the remote while the app listens on %s; add --host 0.0.0.0", args.host)
     # log_config=None: uvicorn logs through our handlers (console or file). Streams never end by themselves,
     # so don't wait long for them when stopping.
     uvicorn.run(
@@ -94,6 +147,7 @@ def main() -> None:
         access_log=False,
         timeout_graceful_shutdown=2,
     )
+    store.close()
 
 
 if __name__ == "__main__":
