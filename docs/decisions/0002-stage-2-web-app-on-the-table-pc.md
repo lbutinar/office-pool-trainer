@@ -136,7 +136,7 @@ New dependencies: `fastapi` and `uvicorn` (runtime), `httpx` (tests, for FastAPI
 3. *(Done: #29.)* The remote and games: the state machine, the home and player screens, the remote page with its QR code,
    the database and players, *Start game*, *End game* with the winner, *Replay last shot* and *Skip*. Versions
    and command ids are in from the start, with the tests for retries and out-of-date views (point 4).
-4. *(Done: this PR, snooker points included.)* The score: *Potted*, *Foul* (with its kind) and *Undo* on the remote, the score on the screen, and the
+4. *(Done: #30, snooker points included.)* The score: *Potted*, *Foul* (with its kind) and *Undo* on the remote, the score on the screen, and the
    score saved with each game, with the retry, conflict and *Undo* tests from point 4. Snooker points come in
    their own PR if this one gets big.
 5. The leaderboard: wins, win rate, ball difference and fouls per game.
