@@ -11,6 +11,7 @@ What shapes the answers:
 
 - The screen is 1920 x 1080 and is read from across the table, so names and scores must be large.
 - The overhead picture shows a 2:1 table. The stroke camera is a phone filming upright (9:16).
+- Most of the time two people play one game; sometimes they play three in a row. Nobody plays races.
 - Win rate favours whoever plays weaker opponents, and it needs a period (week, month, all time) to mean
   anything.
 - The score is kept by taps on a phone. Anything the app can learn without an extra tap is welcome; anything that
@@ -23,9 +24,9 @@ What shapes the answers:
    - **Stroke camera**, the right column, full height. An upright picture at 1080 high is 607 wide, so it fits.
    - **Score strip** under the table, the 1280 x 440 the table cannot use. Per player: the name (at least 5 vh),
      the ball group and the balls potted, drawn as balls (points and the current break in snooker), fouls, and the
-     current run. In the middle: the game, the race and the frame score, and the frame clock. Along the bottom:
-     the last tap (what *Undo* would take back) and a small QR code for the remote. A green edge marks the player
-     at the table.
+     current run. In the middle: the game, today's tally between the two players (see point 5), and the game
+     clock. Along the bottom: the last tap (what *Undo* would take back) and a small QR code for the remote. A green
+     edge marks the player at the table.
 
    The stroke camera stays in the right column for the whole game. We look at this again after testing at the
    table.
@@ -34,14 +35,16 @@ What shapes the answers:
    taken by the score), and a bar shows the position, speed and time. The score strip stays.
 3. **Idle screen.** The live table top left; under it a large QR code (*Table's free, scan to play*) and the last
    result; the leaderboard in the right column. Later ideas such as a queue or saved clips go in that column too.
-4. **Game over**, shown for about 20 seconds before the idle screen: the winner, the frame score and how long it
-   took, ball difference, fouls, the rating change, and the head-to-head record of the two players. *Rematch* is
-   on the remote.
-5. **Frames.** A game is a race to N frames (1 by default, chosen at *Start game*). *Frame to <player>* on the
-   remote ends a frame and *End game* ends the race. Each frame is saved with its winner. This adds frames to the
-   data in 0002 point 5; the rating below counts frames.
+4. **Game over**, shown for about 20 seconds before the idle screen: the winner, how long the game took, ball
+   difference, fouls, the rating change, and the head-to-head record of the two players (today and all time).
+   *Rematch* is on the remote.
+5. **One game at a time, no races.** A game is one rack, saved with its winner as in 0002 point 5. *Rematch*
+   starts the next game with the same players and the same kind of game; the remote asks who breaks, with the
+   loser of the last game already selected.
+   The screen shows today's tally between the two (for example 2-1), counted from the saved games, so playing
+   three is just two rematches. Races to N, if a tournament ever needs them (#12), can come later on top of this.
 6. **Turns.** The app keeps track of who is at the table, without a tap per shot:
-   - The player who breaks is chosen at *Start game*.
+   - The player who breaks is chosen at *Start game* (and by *Rematch*, see point 5).
    - Every detected shot (0002 point 6) belongs to the player at the table when it starts. Its taps are the ones
      made until the next shot starts.
    - When the next shot starts, the turn stays if the previous shot got a *Potted* and no *Foul*, and passes to
@@ -49,9 +52,9 @@ What shapes the answers:
    - *Swap turn* on the remote fixes a missed or extra detection. Like every command, it carries a command id and
      a state version (0002 point 4).
 
-   Each shot is saved (game, frame, number, player, start and end time, potted, foul). That gives pot rate (pots
-   per shot), best run (pots in one visit) and shots per frame. These stats are only as good as shot detection, so
-   they appear on the game-over screen first and go on the leaderboard once detection works reliably at the table.
+   Each shot is saved (game, number, player, start and end time, potted, foul). That gives pot rate (pots per
+   shot), best run (pots in one visit) and shots per game. These stats are only as good as shot detection, so they
+   appear on the game-over screen first and go on the leaderboard once detection works reliably at the table.
 7. **Rating instead of win rate** at the top of the leaderboard. This changes 0002 point 7. It is Elo:
 
    ```
@@ -59,20 +62,19 @@ What shapes the answers:
    change   = K * (result - expected)        result: 1 for a win, 0 for a loss
    ```
 
-   - Everyone starts at 1200. K is 32 for a player's first 10 frames, then 20. Until 10 frames the leaderboard
+   - Everyone starts at 1200. K is 32 for a player's first 10 games, then 20. Until 10 games the leaderboard
      marks the player as new.
-   - **Every frame counts**, not the whole match, so a 3-2 race moves the ratings less than a 3-0 and races of
-     different lengths compare fairly.
+   - **Every game counts once.** Three games in a row are three results.
    - **Only the result counts.** Ball difference and fouls stay as their own columns.
-   - **One rating per game**: 8-ball, 9-ball and snooker. The leaderboard opens on 8-ball.
-   - **Computed from the saved frames, never stored.** The app replays every frame in the order they ended and
-     keeps the result in memory until a frame is added or changed. *Undo*, a corrected result or a different K
-     just give new numbers. A few thousand frames take milliseconds.
-   - **No period and no decay.** The rating covers all frames. *This week* shows the change since Monday 00:00,
+   - **One rating per kind of game**: 8-ball, 9-ball and snooker. The leaderboard opens on 8-ball.
+   - **Computed from the saved games, never stored.** The app replays every game in the order they ended and keeps
+     the result in memory until a game is added or changed. *Undo*, a corrected result or a different K just give
+     new numbers. A few thousand games take milliseconds.
+   - **No period and no decay.** The rating covers all games. *This week* shows the change since Monday 00:00,
      local time.
-   - The leaderboard columns: rating, change this week, frames played, win rate, ball difference, fouls per game.
+   - The leaderboard columns: rating, change this week, games played, win rate, ball difference, fouls per game.
 
-   What a frame between two settled players (K = 20) does:
+   What one game between two settled players (K = 20) does:
 
    | Rating gap | Favourite expected to win | Favourite wins | Underdog wins |
    |---|---|---|---|
@@ -91,25 +93,28 @@ What shapes the answers:
 - **Stroke camera only during replays**, with the leaderboard in the column the rest of the time. The layout would
   jump between shots. Kept as an option for after testing at the table.
 - **Replay only after a pot or a foul.** Fewer replays, but misses teach the most, and it would wait for a tap.
+- **Races to N frames** (a game made of several racks). We don't play them, and they would add a setting to
+  *Start game*, a *Frame won* button and a choice of rating per frame or per match. *Rematch* covers the
+  occasional three games.
 - **Win rate as the headline.** Rewards playing weaker players and needs a period. Kept as a column.
-- **Rating per match instead of per frame.** Races of different lengths would count the same, and there would be
-  fewer results to learn from.
 - **Ball difference in the rating** (margin of victory). Works differently in each game and is harder to explain.
   It stays a column of its own.
 - **Glicko or TrueSkill.** They track how sure the rating is, which helps with players who rarely play, but they are
   harder to explain and to test. Elo with a higher K for new players is enough for an office of players who meet
-  often. Because ratings are computed from saved frames, switching later loses nothing.
+  often. Because ratings are computed from saved games, switching later loses nothing.
 - **One rating for all games.** 8-ball and snooker are different skills.
 - **Only *Potted* and *Foul*, no turns.** No pot rate or runs.
 - **A *Miss* or *End turn* button.** One more tap after nearly every shot; it would not get pressed.
 - **Sound on by default.** It is an open-plan office.
 
 ## Consequences
-- The score PR (0002 step 4) grows: frames, turns and the shots table, *Frame to <player>* and *Swap turn* on the
-  remote, and tests for the turn rules (a pot keeps the turn, a foul or no pot passes it, a tap made before the
-  next shot counts for the previous one, *Swap turn* from an out-of-date view is refused).
+- The games PR (0002 step 3) gets *Rematch* and today's tally. The data stays as 0002 point 5 has it: one row per
+  game with its winner.
+- The score PR (0002 step 4) grows: turns and the shots table, *Swap turn* on the remote, and tests for the turn
+  rules (a pot keeps the turn, a foul or no pot passes it, a tap made before the next shot counts for the previous
+  one, *Swap turn* from an out-of-date view is refused).
 - The leaderboard PR (0002 step 5) computes the ratings, with tests built from the table above (two new players,
-  an upset, the switch from K = 32 to 20, a corrected frame changing later ratings).
+  an upset, the switch from K = 32 to 20, a corrected game changing later ratings).
 - 0002's open question on the leaderboard period is answered: there is none, the weekly change covers it. Replay
   speed stays open.
 - Turn stats depend on shot detection being tuned at the table; until then they show only on the game-over screen.
