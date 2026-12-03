@@ -24,6 +24,10 @@
   Run it in an administrator PowerShell: Windows only lets administrators register tasks that start at
   logon.
 
+  When it is done it records which version of this setup ran (scripts\app-task-version.txt) in
+  <AppDir>\config. A deploy warns when that is older than the version it brings, because a deploy only
+  restarts the task and never sets it up again. Raise the version whenever this script sets up something new.
+
 .PARAMETER Screen
   'web' (default) or 'window', see above.
 .PARAMETER Camera
@@ -129,6 +133,11 @@ if ($Screen -eq 'web') {
     }
     if (Test-Path $shortcut) { Remove-Item $shortcut; Write-Host 'Desktop shortcut removed.' }
 }
+
+# Tell later deploys this setup is current (see deploy.ps1).
+$config = Join-Path $AppDir 'config'
+New-Item -ItemType Directory -Force -Path $config | Out-Null
+Copy-Item (Join-Path $PSScriptRoot 'app-task-version.txt') (Join-Path $config 'app-task-version.txt') -Force
 
 $now = "Stop-ScheduledTask $TaskName; Start-ScheduledTask $TaskName"
 if ($Screen -eq 'web') { $now += "; Start-ScheduledTask $screenTask" }
