@@ -70,9 +70,9 @@ What shapes the answers:
    - **Computed from the saved games, never stored.** The app replays every game in the order they ended and keeps
      the result in memory until a game is added or changed. *Undo*, a corrected result or a different K just give
      new numbers. A few thousand games take milliseconds.
-   - **No period and no decay.** The rating covers all games. *This week* shows the change since Monday 00:00,
-     local time.
-   - The leaderboard columns: rating, change this week, games played, win rate, ball difference, fouls per game.
+   - **All time, no decay.** The leaderboard and the rating cover every game ever played. Weekly or monthly views
+     can come later if people want them.
+   - The leaderboard columns: rating, games played, win rate, ball difference, fouls per game.
 
    What one game between two settled players (K = 20) does:
 
@@ -97,6 +97,8 @@ What shapes the answers:
   *Start game*, a *Frame won* button and a choice of rating per frame or per match. *Rematch* covers the
   occasional three games.
 - **Win rate as the headline.** Rewards playing weaker players and needs a period. Kept as a column.
+- **A weekly or monthly leaderboard, or the rating change this week.** Not needed to start; easy to add later
+  because everything is computed from the saved games.
 - **Ball difference in the rating** (margin of victory). Works differently in each game and is harder to explain.
   It stays a column of its own.
 - **Glicko or TrueSkill.** They track how sure the rating is, which helps with players who rarely play, but they are
@@ -115,7 +117,6 @@ What shapes the answers:
   one, *Swap turn* from an out-of-date view is refused).
 - The leaderboard PR (0002 step 5) computes the ratings, with tests built from the table above (two new players,
   an upset, the switch from K = 32 to 20, a corrected game changing later ratings).
-- 0002's open question on the leaderboard period is answered: there is none, the weekly change covers it. Replay
-  speed stays open.
+- 0002's open questions are answered: the leaderboard covers all time, and replays run at normal speed.
 - Turn stats depend on shot detection being tuned at the table; until then they show only on the game-over screen.
 - The layout is checked by hand at the table and may change, the stroke camera column first.
