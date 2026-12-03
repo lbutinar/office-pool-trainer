@@ -40,6 +40,8 @@ What shapes the answers:
 2. **Replay of every shot**, as in 0002 point 6. During a replay both camera pictures get the amber replay frame
    and label (the replay colour used today), the live table moves to a small inset at the top right (the bottom is
    taken by the score), and a bar shows the position, speed and time. The score strip stays.
+   *Changed on 3 December 2026:* a shot replay is short and the players watch it, so it has no live inset and
+   uses the whole picture. The inset stays in the fixed delay mode of stage 1, where the table is never live.
 3. **Idle screen.** The live table top left; under it a large QR code (*Table's free, scan to play*) and the last
    result; the leaderboard in the right column. Later ideas such as a queue or saved clips go in that column too.
 4. **Game over**, shown for about 20 seconds before the idle screen: the winner, how long the game took, ball
@@ -99,7 +101,7 @@ What shapes the answers:
 
 ## Alternatives considered
 - **Score bar across the top.** The same space is free either way. Under the table keeps the top of the picture
-  for the LIVE and REPLAY labels and the live inset.
+  for the LIVE and REPLAY labels (and the live inset in fixed delay).
 - **Stroke camera only during replays**, with the leaderboard in the column the rest of the time. The layout would
   jump between shots. Kept as an option for after testing at the table.
 - **Replay only after a pot or a foul.** Fewer replays, but misses teach the most, and it would wait for a tap.

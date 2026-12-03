@@ -99,8 +99,8 @@ body {
 [data-color="replay"] { color: var(--replay); }
 [data-color="live"] { color: var(--live); }
 
-/* Live picture in the top-right corner of the main view while a replay runs (decision record 0003: the
-   bottom is for the replay bar now and the score later). */
+/* Live picture in the top-right corner of the main view in fixed delay mode (the bottom is for the strip).
+   Shot replays fill the picture without it (decision record 0003, point 2). */
 #inset {
   position: absolute;
   right: 1.7vh;

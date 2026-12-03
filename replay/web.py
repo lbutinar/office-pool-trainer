@@ -47,7 +47,7 @@ ANY_HOST = "0.0.0.0"  # noqa: S104
 
 KEYS = (
     "a shot replays   d fixed delay   l live   r replay last shot   "
-    "space skip replay   i live inset on/off   f full screen on/off (keys work on the page)"
+    "space skip replay   i live inset in fixed delay   f full screen on/off (keys work on the page)"
 )
 
 

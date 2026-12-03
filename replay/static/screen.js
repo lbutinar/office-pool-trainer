@@ -82,8 +82,9 @@ function render(status) {
     show(panels.side, "stroke", feedPanel(feeds.stroke, status, "STROKE  "));
   }
 
-  // While the table shows the past, a live corner lets players line up the next shot.
-  const inset = mode.inset && feeds.table.connected && main.color === "replay";
+  // In fixed delay the table always shows the past, so a live corner lets players line up the next shot. A
+  // shot replay is short and the players watch it, so it gets the whole picture.
+  const inset = mode.view === "delay" && mode.inset && feeds.table.connected && main.color === "replay";
   panels.inset.hidden = !inset;
   show(panels.inset, "table", inset ? { view: "live", caption: "LIVE", color: "live" } : { view: null, caption: "" });
 
@@ -362,12 +363,12 @@ function updateControls() {
     shots: mode.view === "shots",
     delay: mode.view === "delay",
     live: mode.view === "live",
-    inset: mode.view !== "live" && mode.inset,
+    inset: mode.view === "delay" && mode.inset,
   };
   for (const [action, on] of Object.entries(pressed)) {
     controls.querySelector(`[data-action="${action}"]`).setAttribute("aria-pressed", String(on));
   }
-  controls.querySelector('[data-action="inset"]').disabled = mode.view === "live";
+  controls.querySelector('[data-action="inset"]').disabled = mode.view !== "delay";
   controls.querySelector('[data-action="skip"]').disabled = !(last && shotReplay(last));
   controls.querySelector(".window-buttons").hidden = last !== null && !last.window_controls;
 }
