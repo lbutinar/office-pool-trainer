@@ -88,7 +88,7 @@ Constraints:
    the table camera's picture. A shot is *balls moving, then no ball moving again* (default: none for 1.5 s).
    When a shot ends, the screen plays it back once at normal speed, with the stroke camera beside it over the
    same seconds, then returns to live. The clip runs from 1 s before the first ball moved to the moment the
-   balls stopped, at most 10 s. Balls are found on a small copy of the cropped table picture: the round
+   balls stopped, at most 6 s (a longer shot is cut off at the end). Balls are found on a small copy of the cropped table picture: the round
    patches inside the cloth that are not cloth colour, ball-sized and away from the cushions. A ball moves when
    its centre moves by more than a fraction of its width. This costs a few milliseconds per frame. Timings,
    thresholds and the replay speed are settings; slow motion can come later if we want it.

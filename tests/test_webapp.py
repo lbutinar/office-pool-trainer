@@ -177,7 +177,7 @@ def test_unknown_paths_are_not_found(feeds, path):
 def test_web_args():
     args = parse_args(["--camera", "test", "--port", "8001"])
     assert (args.host, args.port, args.log_file, args.delay) == ("127.0.0.1", 8001, None, 10)
-    assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 10, 20)
+    assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 6, 20)
     args = parse_args(["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0"])
     assert (args.shot_move, args.cloth_hue, args.ball_edge, args.replay_before) == (0.3, 8, 0.0, 0.0)
     shot, clip = shot_settings(args)

@@ -109,7 +109,7 @@ def add_shot_options(p: argparse.ArgumentParser) -> None:
         "--replay-longest",
         type=float,
         default=clip.longest,
-        help=f"the longest replay in seconds; longer shots show their end (default {clip.longest:g})",
+        help=f"the longest replay in seconds; longer shots are cut off at the end (default {clip.longest:g})",
     )
     g.add_argument(
         "--history",

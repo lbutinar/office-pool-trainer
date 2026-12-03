@@ -2,9 +2,9 @@
 
 The table feed calls `on_frame` for every frame (on its reader thread). When the detector reports the end of
 a shot, its clip starts playing at once, at normal speed: from `before` seconds before the first ball moved
-to `after` seconds after the last one stopped, at most `longest` seconds (the end is kept if it has to be
-shortened). The web app asks `frame_time` which moment of the buffered camera pictures to show, so the table
-and stroke pictures stay in step, and `status` tells the screen what is playing.
+to `after` seconds after the last one stopped, at most `longest` seconds (the start with the hit is kept,
+the end is cut off). The web app asks `frame_time` which moment of the buffered camera pictures to show, so
+the table and stroke pictures stay in step, and `status` tells the screen what is playing.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ class ClipSettings:
 
     before: float = 1.0  # seconds shown before the first ball moved
     after: float = 0.5  # seconds shown after the last ball stopped
-    longest: float = 10.0  # the longest clip, in seconds
+    longest: float = 6.0  # the longest clip, in seconds
 
 
 @dataclass(frozen=True)
@@ -43,9 +43,12 @@ class Clip:
         return self.end - self.start
 
 
-def clip_for(shot: Shot, number: int, settings: ClipSettings) -> Clip:
-    end = shot.end + settings.after
-    return Clip(number, max(shot.start - settings.before, end - settings.longest), end)
+def clip_for(shot: Shot, number: int, settings: ClipSettings, oldest: float | None = None) -> Clip:
+    """The clip for a shot. It starts no earlier than `oldest`, the oldest moment still in memory."""
+    start = shot.start - settings.before
+    if oldest is not None:
+        start = max(start, oldest)
+    return Clip(number, start, min(shot.end + settings.after, start + settings.longest))
 
 
 @dataclass(frozen=True)
@@ -69,10 +72,12 @@ class ShotReplay:
         detector: ShotDetector | None = None,
         clip: ClipSettings | None = None,
         clock: Callable[[], float] = time.monotonic,
+        history: float | None = None,
     ):
         self.detector = detector or ShotDetector()
         self.clip_settings = clip or ClipSettings()
         self._clock = clock
+        self._history = history  # seconds of pictures the feeds keep, None for no limit
         self._lock = threading.Lock()
         self._shots = 0
         self._last: Clip | None = None
@@ -88,7 +93,9 @@ class ShotReplay:
         """A shot has ended: play it from `now`."""
         with self._lock:
             self._shots += 1
-            clip = clip_for(shot, self._shots, self.clip_settings)
+            # A very long shot can start before the oldest picture in memory: start a second after that.
+            oldest = None if self._history is None else now - self._history + 1.0
+            clip = clip_for(shot, self._shots, self.clip_settings, oldest)
             self._last = clip
             self._playback = Playback(clip, now)
         log.info(

@@ -18,14 +18,25 @@ def test_clip_runs_from_before_the_motion_to_after_it():
     assert (clip.start, clip.end) == (9.0, 14.5)
 
 
-def test_a_long_shot_keeps_its_end():
-    clip = clip_for(Shot(10.0, 25.0), 1, ClipSettings(before=1.0, after=0.5, longest=10.0))
-    assert (clip.start, clip.end, clip.duration) == (15.5, 25.5, 10.0)
+def test_a_long_shot_keeps_its_start_and_is_cut_off():
+    clip = clip_for(Shot(10.0, 25.0), 1, ClipSettings(before=1.0, after=0.5, longest=6.0))
+    assert (clip.start, clip.end, clip.duration) == (9.0, 15.0, 6.0)
+
+
+def test_the_clip_starts_no_earlier_than_the_oldest_picture():
+    clip = clip_for(Shot(10.0, 25.0), 1, ClipSettings(before=1.0, longest=6.0), oldest=12.0)
+    assert (clip.start, clip.end) == (12.0, 18.0)
+
+
+def test_replays_of_very_long_shots_start_in_memory():
+    shots = ShotReplay(history=20.0)
+    clip = shots.add(Shot(0.0, 19.0), now=20.5)
+    assert clip.start == 1.5  # 20 s back from 20.5 s, plus a second, and not -1 s
 
 
 def test_shot_plays_once_at_normal_speed_then_holds_its_end():
     clock = Clock()
-    shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5), clock=clock)
+    shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5, longest=10.0), clock=clock)
     assert shots.frame_time(0.0) is None and shots.status(0.0)["replay"] is None
     clip = shots.add(Shot(10.0, 13.0), now=14.5)
     assert clip == Clip(1, 9.0, 13.5)

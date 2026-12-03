@@ -78,7 +78,7 @@ def main() -> None:
     args = parse_args()
     setup_logging(args.log_file)
     shot, clip = shot_settings(args)
-    shots = ShotReplay(ShotDetector(shot), clip)
+    shots = ShotReplay(ShotDetector(shot), clip, history=args.history)
     table, stroke = make_feeds(args, history=args.history, on_table_frame=shots.on_frame)
     app = create_app(table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85, shots=shots)
     shown_host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host  # noqa: S104
