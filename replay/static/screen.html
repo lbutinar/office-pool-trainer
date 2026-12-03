@@ -9,19 +9,24 @@
 </head>
 <body>
   <main id="screen">
-    <section class="panel" id="main">
-      <img alt="">
-      <p class="message"></p>
-      <p class="caption"></p>
-      <div class="panel" id="inset" hidden>
+    <div id="left">
+      <section class="panel" id="main">
         <img alt="">
+        <p class="message"></p>
         <p class="caption"></p>
-      </div>
-      <div id="progress" hidden>
-        <div class="track"><div class="fill"></div></div>
-        <p class="time"></p>
-      </div>
-    </section>
+        <div class="panel" id="inset" hidden>
+          <img alt="">
+          <p class="caption"></p>
+        </div>
+        <div id="progress" hidden>
+          <div class="track"><div class="fill"></div></div>
+          <p class="time"></p>
+        </div>
+      </section>
+      <!-- Under the table (decision record 0003): the QR code and last result when the table is free, the
+           set-up, the players, today's tally and the clock during a game, the result after it. Drawn by screen.js. -->
+      <section id="strip" aria-live="polite"></section>
+    </div>
     <section class="panel" id="side" hidden>
       <img alt="">
       <p class="message"></p>

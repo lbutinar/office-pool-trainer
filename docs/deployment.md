@@ -15,6 +15,7 @@ merge to main -> GitHub runs .github/workflows/deploy.yml
 | `C:\apps\office-pool-trainer\.venv` | Python environment |
 | `C:\apps\office-pool-trainer\config` | Local settings for this PC. Never touched by a deploy, never in git |
 | `C:\apps\office-pool-trainer\deployed-version.txt` | Commit that is running now |
+| `C:\apps\office-pool-trainer\data` | The database of players and games. Never touched by a deploy, never in git |
 | `C:\apps\office-pool-trainer\logs\web.log` | The app's log: cameras connecting, frame rates, errors (kept to about 4 MB) |
 | `C:\apps\office-pool-trainer\edge-profile` | The screen browser's own Edge profile |
 
@@ -29,7 +30,8 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    ```
    powershell -ExecutionPolicy Bypass -File scripts\install-app-task.ps1 -Camera 0 -Delay 10
    ```
-   This registers two tasks: `OfficePoolTrainer` runs the app (`replay\web.py`, no console window), and
+   This registers two tasks: `OfficePoolTrainer` runs the app (`replay\web.py`, no console window, listening
+   on the office network for the phone remote, with its database in `data\`), and
    `OfficePoolTrainerScreen` opens Microsoft Edge in kiosk mode (full screen, no address bar) on the screen
    page. Edge first shows *Starting the pool trainer…* and opens the screen as soon as the app answers.
    Add `-Stroke <phone stream URL>` for the stroke camera and `-ExtraArgs '--rotate 180'` for any other
@@ -42,7 +44,10 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    (Get-ScheduledTask OfficePoolTrainer).Actions.Arguments
    ```
    The table PC runs with `-Camera 0 -ExtraArgs '--crop 460,290,1040,740 --straighten'`
-   (see [camera.md](camera.md)).
+   (see [camera.md](camera.md)); the script adds `--data` and `--host 0.0.0.0` itself.
+
+   The script also adds the Windows Firewall rule that lets phones reach the remote (see
+   [Phones on the office Wi-Fi](#phones-on-the-office-wi-fi)). `-LocalOnly` keeps the app on this PC instead.
 
    The kiosk window has no title bar. Move the mouse (or press `Esc`) on the screen for the controls bar:
    *Minimise* and *Close* are there, as well as replay and live. `Alt+F4` closes it too. The script also
@@ -62,22 +67,19 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
 5. Check *Settings > Actions > Runners*: the runner shows as **Idle**. Merge any PR and watch the *Deploy* run.
 
 ## Phones on the office Wi-Fi
-The remote (stage 2, step 3) is a web page that phones open on the table PC, so the app must listen on the
-office network and Windows must let the phones in. Check it once, in an **administrator** PowerShell:
+The remote is a web page that phones open on the table PC, from the QR code under the table picture. So the
+app listens on the office network (`--host 0.0.0.0`) and Windows must let the phones in. `install-app-task.ps1`
+sets up both: it passes `--host 0.0.0.0` and adds the firewall rule *Office pool trainer* for port 8000, on
+private networks only. Check it once:
 
-1. `Get-NetConnectionProfile` must show the office network as **Private**. The rule below only applies there,
-   and the app must never be reachable from a public network.
-2. Allow port 8000 on private networks:
-   ```
-   New-NetFirewallRule -DisplayName "Office pool trainer" -Direction Inbound -Protocol TCP -LocalPort 8000 -Profile Private -Action Allow
-   ```
-3. Run `install-app-task.ps1` again with `--host 0.0.0.0` added to `-ExtraArgs` (and every other option it
-   already had), then restart the app task with the command it prints.
-4. `ipconfig` shows the PC's IPv4 address. On a phone on the office Wi-Fi, open `http://<address>:8000/screen`.
-   The live table means it works. A timeout means the network profile is not Private, or the Wi-Fi keeps
-   devices apart from each other.
+1. `Get-NetConnectionProfile` must show the office network as **Private**. The rule only applies there, and the
+   app must never be reachable from a public network. The script warns when no network is Private.
+2. On a phone on the office Wi-Fi, scan the QR code on the screen. The remote's *Start game* page means it
+   works. A timeout means the network profile is not Private, or the Wi-Fi keeps devices apart.
+3. If the QR code shows `localhost` or a wrong address (a PC with several network cards), add
+   `--remote-url http://<address>:8000/` to `-ExtraArgs`. `ipconfig` shows the PC's IPv4 address.
 
-Anyone on the office network can then open the screen and, from step 3, use the remote. That is accepted in
+Anyone on the office network can then open the screen and use the remote. That is accepted in
 [decision 0002](decisions/0002-stage-2-web-app-on-the-table-pc.md).
 
 ## Safety: this repo is public and the runner is a real machine

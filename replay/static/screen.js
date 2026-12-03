@@ -3,6 +3,8 @@
 // (the `shot` streams, in step on every camera), then returns to live by itself. The fixed delay of stage 1
 // (key d) and live only (key l) are still there. NO SIGNAL when a camera is gone. After a deploy the server
 // restarts; the page reconnects and reloads itself so new page code is picked up.
+// Under the table, the strip shows what the table is doing (games.py): a QR code for the phone remote while
+// it is free, the game being set up, the players and today's tally during a game, and the result after it.
 "use strict";
 
 const POLL_MS = 250; // a replay starts at most this long after the server found the shot
@@ -86,7 +88,159 @@ function render(status) {
   show(panels.inset, "table", inset ? { view: "live", caption: "LIVE", color: "live" } : { view: null, caption: "" });
 
   showProgress(main.color === "replay" ? shotReplay(status) : null);
+  renderStrip(status);
   if (!controls.hidden) updateControls();
+}
+
+// --- The strip under the table. Rebuilt only when what it shows changes; the game clock ticks on its own.
+
+const strip = $("#strip");
+let stripKey = null;
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, props);
+  for (const child of children) if (child !== null && child !== undefined) node.append(child);
+  return node;
+}
+
+function minutes(seconds) {
+  const m = Math.floor(seconds / 60);
+  const s = String(Math.floor(seconds % 60)).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+function qr(cls = "qr") {
+  return el("img", { className: cls, src: `/qr.svg?run=${started}`, alt: "QR code for the remote" });
+}
+
+function remoteNote(status) {
+  // Phones can't open localhost: say how to fix it instead of showing a code that leads nowhere.
+  return status.remote_url.includes("//localhost") ? "Remote only on this PC (start the app with --host 0.0.0.0)" : null;
+}
+
+function playerBox(name, meta, right = false) {
+  const box = el("div", { className: `player${right ? " right" : ""}${name ? "" : " empty"}` });
+  box.append(el("p", { className: "name", textContent: name || "…" }));
+  if (meta) box.append(el("p", { className: "meta", textContent: meta }));
+  return box;
+}
+
+function middle(kind, tally, clockText) {
+  return el(
+    "div",
+    { className: "middle" },
+    el("p", { className: "kind", textContent: kind }),
+    tally ? el("p", { className: "tally", textContent: tally }) : null,
+    el("p", { className: "clock", textContent: clockText }),
+  );
+}
+
+function foot(left, status) {
+  return el(
+    "div",
+    { className: "foot" },
+    el("span", { textContent: left }),
+    el("span", {}, remoteNote(status) || "Remote", qr()),
+  );
+}
+
+function freeStrip(t, status) {
+  const text = el(
+    "div",
+    {},
+    el("p", { className: "big", textContent: "Table's free" }),
+    el("p", { className: "sub", textContent: "Scan to start a game" }),
+    el("p", { className: "url", textContent: remoteNote(status) || status.remote_url }),
+  );
+  const last = t.last;
+  if (last) {
+    const [a, b] = last.players;
+    const winner = last.players.find((p) => p.id === last.winner);
+    const result = winner
+      ? `${winner.name} beat ${winner.id === a.id ? b.name : a.name}`
+      : `${a.name} vs ${b.name}, no result`;
+    text.append(
+      el("p", { className: "last" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
+    );
+  }
+  return el("div", { className: "free" }, qr(), text);
+}
+
+function setupStrip(t, status) {
+  const s = t.setup;
+  const name = (id) => (t.players.find((p) => p.id === id) || {}).name;
+  const meta = (id) => (id !== undefined && id === s.breaker ? "breaks" : null);
+  const chips = el("div", { className: "chips" });
+  for (const p of t.players) {
+    chips.append(el("span", { className: s.picked.includes(p.id) ? "picked" : "", textContent: p.name }));
+  }
+  const game = el(
+    "div",
+    { className: "game" },
+    playerBox(name(s.picked[0]), meta(s.picked[0])),
+    middle(`New game · ${s.kind}`, null, "Choose on the remote"),
+    playerBox(name(s.picked[1]), meta(s.picked[1]), true),
+  );
+  game.append(el("div", { className: "foot" }, t.players.length ? chips : el("span", { textContent: "Add players on the remote" }), el("span", {}, remoteNote(status) || "Remote", qr())));
+  return game;
+}
+
+function playingStrip(t, status) {
+  const g = t.game;
+  const [a, b] = g.players;
+  const meta = (p) => (p.id === g.breaker ? "broke" : null);
+  const clock = middle(`${g.kind} · today`, `${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed));
+  clock.querySelector(".clock").dataset.clock = "game";
+  return el(
+    "div",
+    { className: "game" },
+    playerBox(a.name, meta(a)),
+    clock,
+    playerBox(b.name, meta(b), true),
+    foot("Replay last shot, Skip and End game are on the remote", status),
+  );
+}
+
+function overStrip(t) {
+  const last = t.last;
+  const [a, b] = last.players;
+  const winner = last.players.find((p) => p.id === last.winner);
+  const loser = winner && (winner.id === a.id ? b : a);
+  const tally = (pair) => (winner && winner.id === b.id ? `${pair[1]} – ${pair[0]}` : `${pair[0]} – ${pair[1]}`);
+  return el(
+    "div",
+    { className: "over" },
+    el("p", { className: "k", textContent: `Game over · ${last.kind}` }),
+    el("p", { className: "who", textContent: winner ? `${winner.name} wins` : "No result" }),
+    el(
+      "p",
+      { className: "vs" },
+      winner ? "beat " : `${a.name} vs ${b.name} · `,
+      winner ? el("b", { textContent: loser.name }) : null,
+      ` in ${minutes(last.duration)} · today `,
+      el("b", { textContent: tally(last.today) }),
+      " · all time ",
+      el("b", { textContent: tally(last.all_time) }),
+    ),
+  );
+}
+
+function renderStrip(status) {
+  const t = status.table;
+  const { elapsed, ...game } = t.game || {};
+  const key = JSON.stringify([started, status.remote_url, t.state, t.version, t.game_over, game, t.last && t.last.id]);
+  if (key !== stripKey) {
+    stripKey = key;
+    let content;
+    if (t.state === "setup") content = setupStrip(t, status);
+    else if (t.state === "playing") content = playingStrip(t, status);
+    else if (t.game_over && t.last) content = overStrip(t);
+    else content = freeStrip(t, status);
+    strip.replaceChildren(content);
+  }
+  const clock = strip.querySelector('[data-clock="game"]');
+  if (clock && t.game) clock.textContent = minutes(t.game.elapsed);
 }
 
 // --- Replay bar: how far the replay is, moved smoothly between status updates.

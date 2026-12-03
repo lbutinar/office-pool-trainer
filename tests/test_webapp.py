@@ -4,10 +4,12 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from frames import as_jpeg, decode
+from games import Table
 from options import shot_settings
 from shot_replay import ShotReplay
 from shots import Shot
-from web import parse_args
+from store import Store
+from web import ANY_HOST, parse_args, remote_url
 from webapp import create_app, mjpeg, mjpeg_part, pick_item
 
 
@@ -115,11 +117,14 @@ def test_feeds_start_and_stop_with_the_server(feeds):
 
 def test_pages_are_served_without_caching(feeds):
     with TestClient(create_app(*feeds)) as client:
-        assert client.get("/", follow_redirects=False).headers["location"] == "/screen"
         page = client.get("/screen")
         assert page.status_code == 200 and "screen.js" in page.text
         assert page.headers["cache-control"] == "no-cache"
-        assert client.get("/static/screen.js").status_code == 200
+        remote = client.get("/")  # what the QR code opens on a phone
+        assert remote.status_code == 200 and "remote.js" in remote.text
+        assert remote.headers["cache-control"] == "no-cache"
+        for name in ("screen.js", "remote.js", "remote.css"):
+            assert client.get(f"/static/{name}").status_code == 200
 
 
 class Clock:
@@ -177,6 +182,7 @@ def test_unknown_paths_are_not_found(feeds, path):
 def test_web_args():
     args = parse_args(["--camera", "test", "--port", "8001"])
     assert (args.host, args.port, args.log_file, args.delay) == ("127.0.0.1", 8001, None, 10)
+    assert args.data.endswith("data") and args.remote_url is None
     assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 6, 20)
     args = parse_args(["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0"])
     assert (args.shot_move, args.cloth_hue, args.ball_edge, args.replay_before) == (0.3, 8, 0.0, 0.0)
@@ -254,3 +260,58 @@ def test_window_actions_say_when_they_cannot_work(feeds):
     with TestClient(create_app(*feeds, window=FakeWindow(found=0)), client=LOCAL) as client:
         assert client.post("/api/window/close", headers=CONTROL).status_code == 404
         assert client.get("/api/status").json()["window_controls"] is True
+
+
+# --- the remote
+
+
+def command(client, action: str, version: int, command_id: str, **args):
+    return client.post("/api/command", json={"id": command_id, "action": action, "version": version, **args})
+
+
+def test_remote_commands_change_the_state_the_screen_shows(feeds):
+    with TestClient(create_app(*feeds)) as client:
+        status = client.get("/api/status").json()
+        table = status["table"]
+        assert table["state"] == "idle" and status["remote_url"] == "http://localhost:8000/"
+        answer = command(client, "new_game", table["version"], "cmd-00000001").json()
+        assert answer["ok"] and answer["view"]["state"] == "setup"
+        assert answer["view"]["version"] == table["version"] + 1
+        again = command(client, "new_game", table["version"], "cmd-00000001").json()
+        assert again["repeat"] and again["view"]["version"] == table["version"] + 1  # counted once
+        stale = command(client, "cancel", table["version"], "cmd-00000002").json()
+        assert stale["conflict"] and stale["view"]["state"] == "setup"
+        assert client.get("/api/status").json()["table"]["state"] == "setup"
+
+
+@pytest.mark.parametrize("body", [{"action": "new_game"}, {"id": "cmd-00000001", "action": "fly"}])
+def test_malformed_commands_are_bad_requests(feeds, body):
+    with TestClient(create_app(*feeds)) as client:
+        assert client.post("/api/command", json=body).status_code == 400
+
+
+def test_remote_waits_for_a_change_or_answers_after_a_while(feeds):
+    games = Table(Store(":memory:"))
+    with TestClient(create_app(*feeds, games=games, wait_longest=0.3)) as client:
+        first = client.get("/api/table").json()  # no version yet: at once
+        assert first["started"] and first["version"] == games.version
+        old = first["version"] - 1
+        assert client.get(f"/api/table?after={old}").json()["version"] == games.version  # behind: at once
+        same = client.get(f"/api/table?after={games.version}").json()  # nothing happens: after 0.3 s
+        assert same["version"] == games.version
+
+
+def test_qr_code_opens_the_remote(feeds):
+    with TestClient(create_app(*feeds, remote_url="http://192.168.1.20:8000/")) as client:
+        response = client.get("/qr.svg")
+        assert response.status_code == 200 and response.headers["content-type"] == "image/svg+xml"
+        assert response.text.startswith("<svg")
+        assert client.get("/api/status").json()["remote_url"] == "http://192.168.1.20:8000/"
+
+
+def test_remote_url():
+    assert remote_url(ANY_HOST, 8000, find=lambda: "192.168.1.20") == "http://192.168.1.20:8000/"
+    assert remote_url(ANY_HOST, 8000, find=lambda: None) == "http://localhost:8000/"
+    assert remote_url("127.0.0.1", 8001) == "http://localhost:8001/"
+    assert remote_url("10.0.0.5", 8000) == "http://10.0.0.5:8000/"
+    assert remote_url(ANY_HOST, 8000, "http://pool.lan/") == "http://pool.lan/"

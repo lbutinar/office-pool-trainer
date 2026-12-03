@@ -1,0 +1,299 @@
+// Phone remote: shows only the buttons for what the table screen is doing now, and sends taps to the server.
+//
+// The server holds the state (games.py). This page waits on /api/table?after=<version>, which answers as
+// soon as anything changes, and redraws from it. Every tap is a command with its own id, sent again unchanged
+// if the network drops it, so a retry never counts twice. Commands that act on what this phone shows carry the
+// version it was drawn from; if someone else changed things in between, the server says "conflict", and the
+// page redraws so the player can look again (decision record 0002, point 4).
+"use strict";
+
+const RETRIES = [500, 1000, 2000, 4000]; // ms to wait before each retry of a command that got no answer
+const $ = (sel) => document.querySelector(sel);
+
+let view = null; // the last state from the server
+let started = null; // server run id: a change means a restart (a deploy), so reload for new page code
+let busy = false; // a command is on its way
+let local = null; // a question this phone is asking before it sends: "end", "rematch" or "add"
+
+// --- talking to the server
+
+function newId() {
+  // crypto.randomUUID needs https; getRandomValues works on the plain http of the office network.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function send(action, args = {}) {
+  if (busy || !view) return;
+  busy = true;
+  note("");
+  render();
+  const body = JSON.stringify({ id: newId(), action, version: view.version, ...args });
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetch("/api/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body,
+        });
+        if (!response.ok) {
+          const problem = await response.json().catch(() => ({}));
+          note(problem.detail || `The table PC said no (${response.status}).`);
+          return;
+        }
+        const answer = await response.json();
+        if (answer.conflict) note("Someone else changed it just now. Here's how it looks.");
+        else if (answer.error) note(answer.error);
+        if (answer.ok || answer.conflict) local = null;
+        show(answer.view);
+        return;
+      } catch {
+        if (attempt >= RETRIES.length) {
+          note("No answer from the table PC. Tap again.");
+          return;
+        }
+        await sleep(RETRIES[attempt]); // same id: if the first try got through, the server ignores this one
+      }
+    }
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+async function follow() {
+  for (;;) {
+    try {
+      const after = view ? `?after=${view.version}` : "";
+      const response = await fetch(`/api/table${after}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      const next = await response.json();
+      if (started !== null && next.started !== started) {
+        location.reload();
+        return;
+      }
+      started = next.started;
+      $("#offline").hidden = true;
+      show(next);
+    } catch {
+      $("#offline").hidden = false;
+      await sleep(1500);
+    }
+  }
+}
+
+let waiting = false; // a redraw is waiting until the name field is left
+
+function typingName() {
+  const focused = document.activeElement;
+  return focused !== null && focused.tagName === "INPUT";
+}
+
+function show(next) {
+  const changed = !view || next.version !== view.version;
+  if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
+  view = next;
+  if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
+  if (typingName() && local === "add") {
+    // Redrawing would replace the field and close the phone's keyboard mid-name: wait until it's left.
+    waiting = true;
+    return;
+  }
+  waiting = false;
+  render();
+}
+
+document.addEventListener("focusout", () => {
+  setTimeout(() => {
+    if (waiting && !typingName()) show(view);
+  }, 0);
+});
+
+function note(text) {
+  $("#note").textContent = text;
+}
+
+// --- drawing
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "on") node.addEventListener("click", value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children) if (child !== null && child !== undefined) node.append(child);
+  return node;
+}
+
+function button(label, action, { cls = "", hint = null, disabled = false } = {}) {
+  const b = el("button", { type: "button", className: cls, disabled: disabled || busy, on: action });
+  b.append(el("span", { textContent: label }));
+  if (hint) b.append(el("em", { textContent: hint }));
+  return b;
+}
+
+const nameOf = (id) => (view.players.find((p) => p.id === id) || { name: "?" }).name;
+
+function header(over, title) {
+  $("header .over").textContent = over;
+  $("h1").textContent = title;
+  document.title = `${title} · Pool trainer`;
+}
+
+function shotButtons() {
+  return el(
+    "div",
+    { className: "row" },
+    button("↺ Replay last shot", () => send("replay")),
+    button("Skip replay", () => send("skip")),
+  );
+}
+
+function versus(players, today, { winner = null, breaker = null } = {}) {
+  const [a, b] = players;
+  const tag = (p) => (p.id === winner ? "won" : p.id === breaker ? "breaks" : null);
+  const side = (p) => el("span", {}, p.name, tag(p) ? el("small", { textContent: tag(p) }) : null);
+  return el("div", { className: "versus" }, side(a), el("b", { textContent: `${today[0]} – ${today[1]}` }), side(b));
+}
+
+function renderIdle(box) {
+  const last = view.last;
+  if (view.game_over && last) {
+    const winner = last.players.find((p) => p.id === last.winner);
+    header(`${last.kind} · game over`, winner ? `${winner.name} won` : "No result");
+  } else {
+    header("Table's free", "Play a game");
+  }
+
+  if (local === "rematch" && last) {
+    // 0003 point 5: same players, same game; the loser of the last game breaks unless they choose otherwise.
+    const loser = last.players.find((p) => p.id !== last.winner && last.winner !== null);
+    box.append(el("h2", { textContent: `Rematch · ${last.kind} · who breaks?` }));
+    for (const p of last.players) {
+      box.append(
+        button(p.name, () => send("rematch", { breaker: p.id }), {
+          cls: loser && p.id === loser.id ? "picked" : "",
+          hint: loser && p.id === loser.id ? "lost last game" : null,
+        }),
+      );
+    }
+    box.append(button("Back", () => ((local = null), render()), { cls: "quiet" }));
+    return;
+  }
+
+  box.append(button("Start game", () => send("new_game"), { cls: "go" }));
+  if (last) {
+    box.append(
+      button(`Rematch · ${last.players[0].name} vs ${last.players[1].name}`, () => ((local = "rematch"), render()), {
+        hint: last.kind,
+      }),
+    );
+  }
+  box.append(shotButtons());
+}
+
+function renderSetup(box) {
+  const setup = view.setup;
+  header("New game", setup.picked.length === 2 ? setup.picked.map(nameOf).join(" vs ") : "Who's playing?");
+
+  const kinds = el("div", { className: "chips" });
+  for (const kind of view.kinds) {
+    const b = button(kind, () => send("kind", { kind }));
+    b.setAttribute("aria-pressed", String(kind === setup.kind));
+    kinds.append(b);
+  }
+  box.append(kinds);
+
+  box.append(el("h2", { textContent: "Players · tap two" }));
+  const list = el("div", { className: "players" });
+  for (const p of view.players) {
+    const at = setup.picked.indexOf(p.id);
+    list.append(
+      button(p.name, () => send("pick", { player: p.id }), {
+        cls: at >= 0 ? "picked" : "",
+        hint: at >= 0 ? `player ${at + 1}` : null,
+      }),
+    );
+  }
+  if (local === "add") {
+    const input = el("input", {
+      type: "text",
+      name: "name",
+      maxLength: 30,
+      autocomplete: "off",
+      autocapitalize: "words",
+      enterKeyHint: "done",
+      placeholder: "Name",
+      ariaLabel: "New player's name",
+    });
+    const form = el("form", { className: "name" }, input, el("button", { type: "submit", textContent: "Add" }));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (input.value.trim()) {
+        waiting = false;
+        send("add_player", { name: input.value });
+      }
+    });
+    list.append(form);
+    setTimeout(() => input.focus(), 0);
+  } else {
+    list.append(button("+ Add player", () => ((local = "add"), render()), { cls: "add" }));
+  }
+  box.append(list);
+
+  if (setup.picked.length === 2) {
+    box.append(el("h2", { textContent: "Who breaks?" }));
+    const breaks = el("div", { className: "chips" });
+    for (const id of setup.picked) {
+      const b = button(nameOf(id), () => send("breaker", { player: id }));
+      b.setAttribute("aria-pressed", String(id === setup.breaker));
+      breaks.append(b);
+    }
+    box.append(breaks);
+  }
+
+  const ready = setup.picked.length === 2 && setup.breaker !== null;
+  box.append(
+    button(ready ? `Start · ${setup.kind}` : "Start", () => send("start"), { cls: "go", disabled: !ready }),
+    button("Cancel", () => send("cancel"), { cls: "quiet" }),
+  );
+}
+
+function renderPlaying(box) {
+  const game = view.game;
+  header(`${game.kind} · today ${game.today[0]}–${game.today[1]}`, game.players.map((p) => p.name).join(" vs "));
+
+  if (local === "end") {
+    box.append(el("h2", { textContent: "Who won?" }));
+    for (const p of game.players) box.append(button(`${p.name} won`, () => send("end", { winner: p.id })));
+    box.append(
+      button("No result", () => send("end", { winner: null }), { cls: "quiet", hint: "doesn't count" }),
+      button("Back to the game", () => ((local = null), render()), { cls: "quiet" }),
+    );
+    return;
+  }
+  box.append(versus(game.players, game.today, { breaker: game.breaker }));
+  box.append(shotButtons());
+  box.append(button("End game", () => ((local = "end"), render()), { cls: "end" }));
+}
+
+function render() {
+  if (!view) return;
+  const box = $("#buttons");
+  const focused = document.activeElement;
+  const typing = focused && focused.tagName === "INPUT" ? focused.value : null;
+  box.replaceChildren();
+  if (view.state === "setup") renderSetup(box);
+  else if (view.state === "playing") renderPlaying(box);
+  else renderIdle(box);
+  if (typing !== null) {
+    const input = box.querySelector("input");
+    if (input) input.value = typing; // a redraw while typing a name keeps what was typed
+  }
+}
+
+follow();

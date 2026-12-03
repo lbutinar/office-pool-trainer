@@ -3,6 +3,16 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Phone remote and games (stage 2, step 3). A QR code under the table picture opens the remote on a phone:
+  *Start game*, choose the game and two players (*Add player* types a new name), who breaks, and *Start*;
+  during the game *Replay last shot*, *Skip* and *End game* with the winner (or no result); after it *Rematch*.
+  The screen shows the set-up, the players with today's tally and the game clock, the result for 20 s, and the
+  QR code with the last result while the table is free. Taps are safe to retry and are refused when sent from
+  an out-of-date view, so two phones can't end a game twice.
+- Players and games are saved in a SQLite database (`--data`), kept outside the folder a deploy replaces.
+- `--remote-url` sets the address in the QR code when the one found by itself is wrong.
+- `install-app-task.ps1` lets phones in: the app listens on the office network and a firewall rule opens its
+  port on private networks only (`-LocalOnly` keeps it on the PC).
 - `--straighten` takes the fisheye curve out of the table camera's picture, so the cushions are straight.
   The lens is measured for the table camera (`--lens-centre` and `--lens-focal` to adjust, `--tilt` for a
   camera hanging tilted); see `docs/camera.md`.
@@ -36,6 +46,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- The web screen follows decision record 0003: the table picture at the top, and under it a strip for the game
+  or the QR code. `/` is now the phone remote; the screen stays at `/screen`.
 - The web screen opens on the live table with shot replays instead of the fixed 10 s delay, which is now key
   `d`. The live corner moved to the top right.
 - The `test` camera hits its ball every 11 s (it rolls, slows down and stops) instead of moving it all the

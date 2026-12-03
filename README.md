@@ -56,7 +56,7 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 - [x] Straighten the fisheye picture, so the cushions are straight
 - [ ] Check that a phone on the office Wi-Fi reaches the table PC (needed for the remote, see
   [docs/deployment.md](docs/deployment.md#phones-on-the-office-wi-fi))
-- [ ] Second version, step 3: the phone remote, players and games
+- [x] Second version, step 3: the phone remote, players and games
 - [ ] Then the score, the leaderboard with ratings, and daily backups (drills after that)
 
 ## How you can help
@@ -79,6 +79,20 @@ sees the balls move and then stop, and plays the shot back once at normal speed,
 hit until the balls stopped, with a small live picture in the corner so you can line up the next shot. Then
 it goes back to live by itself. Press `d` for the stage 1 view instead: the whole table 10 seconds late
 (`--delay`).
+
+### The phone remote
+Under the table picture, the screen shows a QR code. Scan it with a phone on the office Wi-Fi to open the
+remote (`http://<table PC>:8000/`): *Start game*, choose 8-ball, 9-ball or snooker, tap two players (or *Add
+player* and type a name), choose who breaks, and *Start*. During the game the screen shows the players, today's
+tally between them and the game clock; the remote has *Replay last shot*, *Skip* and *End game*, which asks who
+won (or *No result* for an abandoned game). After a game the screen shows the result for 20 seconds, and the
+remote offers *Rematch* with the same players. Any number of phones can be remotes at once; a tap sent from an
+out-of-date view is refused and the phone redraws (see
+[decision record 0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md), point 4).
+
+Players and games are kept in a SQLite database in `--data` (default `data` next to the app, ignored by git;
+the table PC keeps it in `C:\apps\office-pool-trainer\data`). Phones only reach the remote when the app
+listens on the network (`--host 0.0.0.0`, which the table PC's task does).
 
 No camera yet? You don't need one:
 ```
@@ -108,7 +122,9 @@ Useful options (all in `python replay/web.py --help`):
 | `--straighten [strength]` | Take the fisheye curve out of the table image, so the cushions are straight (see [docs/camera.md](docs/camera.md)) |
 | `--lens-centre x,y`, `--lens-focal`, `--tilt` | With `--straighten`: the table lens, measured already; see [docs/camera.md](docs/camera.md) |
 | `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
-| `--host`, `--port` | Where the web screen listens (default `127.0.0.1:8000`, this PC only) |
+| `--host`, `--port` | Where the web app listens (default `127.0.0.1:8000`, this PC only; `--host 0.0.0.0` lets phones in) |
+| `--data` | Folder for the database of players and games (default `data` next to the app) |
+| `--remote-url` | The address in the QR code, if the one the app finds by itself is wrong |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
 Move the mouse over the screen (or press `Esc`) for the controls bar: shot replays, fixed delay, live,

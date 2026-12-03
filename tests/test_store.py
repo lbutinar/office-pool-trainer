@@ -1,0 +1,102 @@
+import sqlite3
+
+import pytest
+from store import DB_NAME, Store, clean_name, migrations
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = Store(tmp_path / DB_NAME)
+    yield s
+    s.close()
+
+
+def test_migrations_run_once_and_the_database_uses_wal(tmp_path):
+    path = tmp_path / "data" / DB_NAME  # the folder is made if needed
+    store = Store(path)
+    assert store.version == len(migrations()) >= 1
+    store.add_player("Ana", now=1.0)
+    store.close()
+    again = Store(path)  # a restart (a deploy): nothing runs twice, nothing is lost
+    assert again.version == len(migrations())
+    assert [p.name for p in again.players()] == ["Ana"]
+    assert again._db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    again.close()
+
+
+def test_a_failed_migration_leaves_no_trace(tmp_path):
+    folder = tmp_path / "migrations"
+    folder.mkdir()
+    (folder / "0001-good.sql").write_text("CREATE TABLE a (x);", encoding="utf-8")
+    (folder / "0002-bad.sql").write_text("CREATE TABLE b (x); NOT SQL;", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="0002-bad.sql"):
+        Store(tmp_path / DB_NAME, folder)
+    db = sqlite3.connect(tmp_path / DB_NAME)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert db.execute("SELECT name FROM sqlite_master WHERE name = 'b'").fetchone() is None
+
+
+def test_migrations_must_be_numbered_without_gaps(tmp_path):
+    (tmp_path / "0001-a.sql").write_text("", encoding="utf-8")
+    (tmp_path / "0003-c.sql").write_text("", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="0002"):
+        migrations(tmp_path)
+
+
+def test_a_newer_database_is_not_opened_by_an_older_app(tmp_path):
+    db = sqlite3.connect(tmp_path / DB_NAME)
+    db.execute("PRAGMA user_version = 99")
+    db.close()
+    with pytest.raises(RuntimeError, match="99"):
+        Store(tmp_path / DB_NAME)
+
+
+def test_player_names_are_cleaned_and_unique_ignoring_case(store):
+    assert clean_name("  Jakša   Novak ") == "Jakša Novak"
+    store.add_player("  Jakša   Novak ", now=1.0)
+    for taken in ("jakša novak", "JAKŠA NOVAK"):  # casefold covers non-ASCII letters too
+        with pytest.raises(ValueError, match="already"):
+            store.add_player(taken, now=2.0)
+    store.add_player("Ana", now=3.0)
+    assert [p.name for p in store.players()] == ["Ana", "Jakša Novak"]
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 31])
+def test_bad_names_are_refused(store, name):
+    with pytest.raises(ValueError):
+        store.add_player(name, now=1.0)
+
+
+def test_a_failed_transaction_saves_nothing(store):
+    with pytest.raises(RuntimeError), store.transaction():
+        store.add_player("Ana", now=1.0)
+        raise RuntimeError("boom")
+    assert store.players() == []
+
+
+def test_games_and_wins_between_two_players(store):
+    ana, bor, cene = (store.add_player(n, now=0.0).id for n in ("Ana", "Bor", "Cene"))
+    g = store.start_game("8-ball", ana, bor, ana, now=100.0)
+    assert store.current_game() == g and store.last_game() is None
+    store.end_game(g.id, ana, now=400.0)
+    store.end_game(store.start_game("8-ball", bor, ana, bor, now=500.0).id, bor, now=900.0)
+    store.end_game(store.start_game("8-ball", ana, bor, ana, now=1000.0).id, ana, now=1100.0)
+    store.end_game(store.start_game("8-ball", ana, bor, ana, now=1200.0).id, None, now=1300.0)  # no result
+    store.end_game(store.start_game("9-ball", ana, bor, ana, now=1400.0).id, bor, now=1500.0)
+    store.end_game(store.start_game("8-ball", ana, cene, ana, now=1600.0).id, cene, now=1700.0)
+    assert store.current_game() is None
+    assert store.last_game().winner == cene
+    assert store.wins(ana, bor, "8-ball") == (2, 1)
+    assert store.wins(bor, ana, "8-ball") == (1, 2)  # in the order asked
+    assert store.wins(ana, bor) == (2, 2)  # every kind
+    assert store.wins(ana, bor, "8-ball", since=950.0) == (1, 0)
+
+
+def test_the_database_refuses_impossible_games(store):
+    ana, bor = (store.add_player(n, now=0.0).id for n in ("Ana", "Bor"))
+    with pytest.raises(sqlite3.IntegrityError):
+        store.start_game("8-ball", ana, ana, ana, now=1.0)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.start_game("darts", ana, bor, ana, now=1.0)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.start_game("8-ball", ana, 999, ana, now=1.0)
