@@ -60,6 +60,20 @@ def test_a_new_shot_replaces_the_replay_playing():
     assert shots.status(9.5)["replay"]["shot"] == 2
 
 
+def test_listeners_hear_of_every_shot_even_if_one_fails():
+    shots = ShotReplay()
+    heard = []
+
+    def broken(_shot, _now):
+        raise RuntimeError("database locked")
+
+    shots.add_listener(broken)
+    shots.add_listener(lambda shot, now: heard.append((shot, now)))
+    clip = shots.add(Shot(0.0, 2.0), now=3.5)
+    assert heard == [(Shot(0.0, 2.0), 3.5)] and clip.number == 1
+    assert shots.status(3.5)["replay"] is not None  # the replay plays regardless
+
+
 def test_skip_and_replay_last_shot():
     clock = Clock()
     shots = ShotReplay(clock=clock)

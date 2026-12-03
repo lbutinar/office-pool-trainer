@@ -110,19 +110,60 @@ form.name input {
 }
 form.name button { width: auto; justify-content: center; background: var(--go); }
 
-.versus {
+/* During a game: the score, then a column of buttons per player. Green marks the player at the table. */
+.board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.board .side {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #161917;
+  border: 2px solid transparent;
+}
+.board .side.turn { border-color: var(--live); }
+.board .who { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.board b { font-size: 40px; line-height: 1; font-variant-numeric: tabular-nums; }
+.board small { font-size: 12px; color: var(--muted); }
+.board .turn small { color: var(--live); }
+
+.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.column { display: grid; gap: 8px; align-content: start; }
+.column h2 { margin: 0; overflow-wrap: anywhere; }
+.column.turn h2 { color: var(--live); }
+.column button { justify-content: center; }
+button.pot { min-height: 72px; background: var(--go); font-size: 18px; }
+button.foul { color: var(--danger); }
+
+/* Snooker: a button per ball, in its colour, with its points. */
+.balls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.balls button { min-height: 48px; padding: 0; border-radius: 999px; font-size: 17px; color: #fff; }
+.balls .red { grid-column: 1 / -1; background: #c0262d; }
+.balls .yellow { background: #e9c822; color: #000; }
+.balls .green { background: #1f7a3a; }
+.balls .brown { background: #7a4a24; }
+.balls .blue { background: #2457c5; }
+.balls .pink { background: #e98bb0; color: #000; }
+.balls .black { background: #000; border: 1px solid var(--line); }
+
+.detail { display: grid; gap: 8px; }
+.last {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  padding: 14px;
+  padding: 10px 10px 10px 14px;
   border-radius: 12px;
   background: #161917;
 }
-.versus span { font-size: 20px; font-weight: 700; overflow-wrap: anywhere; }
-.versus span:last-child { text-align: right; }
-.versus b { font-size: 24px; font-variant-numeric: tabular-nums; }
-.versus small { display: block; font-size: 12px; font-weight: 400; color: var(--live); }
+.last p { margin: 0; overflow-wrap: anywhere; }
+.last small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.last button { width: auto; min-height: 44px; justify-content: center; border: 1px solid var(--line); }
 
 #note { margin: 0; min-height: 1.3em; color: var(--replay); font-size: 14px; }
 #offline {

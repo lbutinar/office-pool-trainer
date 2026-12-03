@@ -119,21 +119,57 @@ function remoteNote(status) {
   return status.remote_url.includes("//localhost") ? "Remote only on this PC (start the app with --host 0.0.0.0)" : null;
 }
 
-function playerBox(name, meta, right = false) {
-  const box = el("div", { className: `player${right ? " right" : ""}${name ? "" : " empty"}` });
-  box.append(el("p", { className: "name", textContent: name || "…" }));
-  box.append(el("p", { className: "meta", textContent: meta || " " }));
+// A player's box: name and a line under it, and during a game the score on the side nearest the middle and a
+// green edge while they are at the table.
+function playerBox(name, meta, { right = false, score = null, turn = false } = {}) {
+  const cls = ["player", right ? "right" : "", name ? "" : "empty", turn ? "turn" : ""].filter(Boolean).join(" ");
+  const box = el("div", { className: cls });
+  const text = el(
+    "div",
+    { className: "text" },
+    el("p", { className: "name", textContent: name || "…" }),
+    el("p", { className: "meta", textContent: meta || " " }),
+  );
+  box.append(text);
+  if (score !== null) box.append(el("p", { className: "score", textContent: String(score) }));
   return box;
 }
 
-function middle(kind, tally, clockText) {
+function middle(kind, tally, clockText, lastTap = null) {
   return el(
     "div",
     { className: "middle" },
     el("p", { className: "kind", textContent: kind }),
     tally ? el("p", { className: "tally", textContent: tally }) : null,
     el("p", { className: "clock", textContent: clockText }),
+    lastTap ? el("p", { className: "tap", textContent: lastTap }) : null,
   );
+}
+
+const FOUL_KINDS = {
+  cue_ball: "cue ball in",
+  no_rail: "no rail",
+  wrong_ball: "wrong ball first",
+  double_hit: "double hit",
+  other: "other",
+};
+
+// The last tap, which Undo on a remote would take back (0003 point 1).
+function tapText(tap) {
+  if (!tap) return null;
+  if (tap.action === "swap") return `Last: table to ${tap.name}`;
+  if (tap.action === "pot") return `Last: ${tap.name} potted${tap.ball ? ` the ${tap.ball}` : ""}`;
+  return `Last: foul by ${tap.name}${tap.kind ? `, ${FOUL_KINDS[tap.kind]}` : ""}`;
+}
+
+// The line under a player's name during a game: at the table with the run (break in snooker), and fouls.
+function scoreMeta(g, i) {
+  const s = g.score;
+  const p = s.players[i];
+  const parts = [];
+  if (s.turn === p.id) parts.push(s.run ? `${g.kind === "snooker" ? "break" : "run"} ${s.run}` : "at the table");
+  if (p.fouls) parts.push(`${p.fouls} foul${p.fouls === 1 ? "" : "s"}`);
+  return parts.join(" · ");
 }
 
 // A small QR code at the end of the strip during a game, so others can join in on their phones.
@@ -167,7 +203,7 @@ function setupStrip(t) {
     { className: "game" },
     playerBox(name(s.picked[0]), meta(s.picked[0])),
     middle(`New game · ${s.kind}`, null, "Choose on the remote"),
-    playerBox(name(s.picked[1]), meta(s.picked[1]), true),
+    playerBox(name(s.picked[1]), meta(s.picked[1]), { right: true }),
     remoteBox(),
   );
 }
@@ -175,10 +211,14 @@ function setupStrip(t) {
 function playingStrip(t) {
   const g = t.game;
   const [a, b] = g.players;
-  const meta = (p) => (p.id === g.breaker ? "broke" : null);
-  const clock = middle(`${g.kind} · today`, `${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed));
+  const s = g.score;
+  const box = (p, i) =>
+    playerBox(p.name, scoreMeta(g, i), { right: i === 1, score: s.players[i].score, turn: s.turn === p.id });
+  // With the scores either side, today's tally is smaller so it doesn't read as a third score.
+  const clock = middle(g.kind, `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed), tapText(s.last_tap));
+  clock.querySelector(".tally").classList.add("small");
   clock.querySelector(".clock").dataset.clock = "game";
-  return el("div", { className: "game" }, playerBox(a.name, meta(a)), clock, playerBox(b.name, meta(b), true), remoteBox());
+  return el("div", { className: "game" }, box(a, 0), clock, box(b, 1), remoteBox());
 }
 
 function overStrip(t) {
@@ -197,7 +237,11 @@ function overStrip(t) {
       { className: "vs" },
       winner ? "beat " : `${a.name} vs ${b.name} · `,
       winner ? el("b", { textContent: loser.name }) : null,
-      ` in ${minutes(last.duration)} · today `,
+      ` in ${minutes(last.duration)} · score `,
+      el("b", { textContent: tally(last.score.players.map((p) => p.score)) }),
+      " · fouls ",
+      el("b", { textContent: tally(last.score.players.map((p) => p.fouls)) }),
+      " · today ",
       el("b", { textContent: tally(last.today) }),
       " · all time ",
       el("b", { textContent: tally(last.all_time) }),

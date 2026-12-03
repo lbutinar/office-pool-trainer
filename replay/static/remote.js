@@ -153,13 +153,6 @@ function shotButtons() {
   );
 }
 
-function versus(players, today, { winner = null, breaker = null } = {}) {
-  const [a, b] = players;
-  const tag = (p) => (p.id === winner ? "won" : p.id === breaker ? "breaks" : null);
-  const side = (p) => el("span", {}, p.name, tag(p) ? el("small", { textContent: tag(p) }) : null);
-  return el("div", { className: "versus" }, side(a), el("b", { textContent: `${today[0]} – ${today[1]}` }), side(b));
-}
-
 function renderIdle(box) {
   const last = view.last;
   if (view.game_over && last) {
@@ -263,20 +256,139 @@ function renderSetup(box) {
   );
 }
 
+// --- the score (decision record 0002 point 5, turns 0003 point 6)
+
+const SNOOKER_BALLS = [
+  ["red", 1],
+  ["yellow", 2],
+  ["green", 3],
+  ["brown", 4],
+  ["blue", 5],
+  ["pink", 6],
+  ["black", 7],
+];
+const FOUL_KINDS = [
+  ["cue_ball", "Cue ball in"],
+  ["no_rail", "No rail"],
+  ["wrong_ball", "Wrong ball first"],
+  ["double_hit", "Double hit"],
+  ["other", "Other"],
+];
+const PENALTIES = [4, 5, 6, 7];
+
+function tapText(tap, game) {
+  if (tap.action === "swap") return `Table handed to ${tap.name}`;
+  if (tap.action === "pot") return tap.ball ? `${tap.name} potted the ${tap.ball}` : `${tap.name} potted`;
+  const kind = FOUL_KINDS.find(([k]) => k === tap.kind);
+  const other = game.players.find((p) => p.id !== tap.player);
+  const penalty = tap.penalty ? ` · ${tap.penalty} to ${other.name}` : "";
+  return `Foul by ${tap.name}${kind ? ` · ${kind[1].toLowerCase()}` : ""}${penalty}`;
+}
+
+function scoreBoard(game) {
+  const score = game.score;
+  const side = (p, i) => {
+    const s = score.players[i];
+    const atTable = score.turn === p.id;
+    const run = `${game.kind === "snooker" ? "break" : "run"} ${score.run}`;
+    const meta = [atTable ? (score.run ? `at the table · ${run}` : "at the table") : null];
+    if (s.fouls) meta.push(`${s.fouls} foul${s.fouls === 1 ? "" : "s"}`);
+    return el(
+      "div",
+      { className: `side${atTable ? " turn" : ""}` },
+      el("span", { className: "who", textContent: p.name }),
+      el("b", { textContent: String(s.score) }),
+      el("small", { textContent: meta.filter(Boolean).join(" · ") || " " }),
+    );
+  };
+  return el("div", { className: "board" }, ...game.players.map(side));
+}
+
+function scoreButtons(game) {
+  const snooker = game.kind === "snooker";
+  const columns = el("div", { className: "columns" });
+  for (const p of game.players) {
+    const column = el("div", { className: `column${game.score.turn === p.id ? " turn" : ""}` });
+    column.append(el("h2", { textContent: p.name }));
+    if (snooker) {
+      const balls = el("div", { className: "balls" });
+      for (const [ball, points] of SNOOKER_BALLS) {
+        const b = button(String(points), () => send("pot", { player: p.id, ball }), { cls: `ball ${ball}` });
+        b.setAttribute("aria-label", `${p.name} potted the ${ball}`);
+        balls.append(b);
+      }
+      column.append(balls);
+    } else {
+      column.append(button("Potted", () => send("pot", { player: p.id }), { cls: "pot" }));
+    }
+    column.append(button("Foul", () => send("foul", { player: p.id }), { cls: "foul" }));
+    columns.append(column);
+  }
+  return columns;
+}
+
+// The second tap on a foul: its kind, and in snooker its penalty. Shown while the foul is the last tap.
+function foulDetail(game, tap) {
+  const box = el("div", { className: "detail" });
+  box.append(el("h2", { textContent: `Foul by ${tap.name} · what kind?` }));
+  const kinds = el("div", { className: "chips" });
+  for (const [kind, label] of FOUL_KINDS) {
+    const b = button(label, () => send("foul_detail", { tap: tap.id, kind: tap.kind === kind ? null : kind }));
+    b.setAttribute("aria-pressed", String(tap.kind === kind));
+    kinds.append(b);
+  }
+  box.append(kinds);
+  if (game.kind === "snooker") {
+    const penalties = el("div", { className: "chips" });
+    for (const penalty of PENALTIES) {
+      const b = button(`${penalty} points`, () => send("foul_detail", { tap: tap.id, penalty }));
+      b.setAttribute("aria-pressed", String(tap.penalty === penalty));
+      penalties.append(b);
+    }
+    box.append(penalties);
+  }
+  return box;
+}
+
 function renderPlaying(box) {
   const game = view.game;
+  const score = game.score;
   header(`${game.kind} · today ${game.today[0]}–${game.today[1]}`, game.players.map((p) => p.name).join(" vs "));
 
   if (local === "end") {
+    // The player ahead is already selected (0002 point 5).
     box.append(el("h2", { textContent: "Who won?" }));
-    for (const p of game.players) box.append(button(`${p.name} won`, () => send("end", { winner: p.id })));
+    for (const [i, p] of game.players.entries()) {
+      const leads = score.leader === p.id;
+      const other = score.players[1 - i].score;
+      box.append(
+        button(`${p.name} won`, () => send("end", { winner: p.id }), {
+          cls: leads ? "picked" : "",
+          hint: leads ? `leads ${score.players[i].score}–${other}` : null,
+        }),
+      );
+    }
     box.append(
       button("No result", () => send("end", { winner: null }), { cls: "quiet", hint: "doesn't count" }),
       button("Back to the game", () => ((local = null), render()), { cls: "quiet" }),
     );
     return;
   }
-  box.append(versus(game.players, game.today, { breaker: game.breaker }));
+  box.append(scoreBoard(game));
+  box.append(scoreButtons(game));
+
+  const tap = score.last_tap;
+  if (tap && tap.action === "foul") box.append(foulDetail(game, tap));
+  box.append(
+    el(
+      "div",
+      { className: "last" },
+      el("p", {}, el("small", { textContent: "Last tap" }), tap ? tapText(tap, game) : "None yet"),
+      button("Undo", () => send("undo", { tap: tap.id }), { disabled: !tap }),
+    ),
+  );
+  const other = game.players.find((p) => p.id !== score.turn);
+  box.append(button(`⇄ Swap turn · ${other.name} to the table`, () => send("swap"), { cls: "quiet" }));
   box.append(shotButtons());
   box.append(button("End game", () => ((local = "end"), render()), { cls: "end" }));
 }
