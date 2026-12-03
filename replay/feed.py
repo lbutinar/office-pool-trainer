@@ -1,5 +1,8 @@
 """One camera feed: reads a source on a background thread and keeps a live and a delayed frame.
 
+It also keeps the last few seconds of frames (`history`), so shots can be played back from them, and hands
+every frame to an optional watcher (`on_frame`), which the table feed uses for shot detection.
+
 Reading on its own thread means a slow screen redraw never makes us drop camera frames. If the camera
 disappears (unplugged, extender glitch, phone app closed) the feed keeps retrying, so the app on the
 table PC recovers by itself.
@@ -14,6 +17,7 @@ from collections.abc import Callable
 
 from delay_buffer import DelayBuffer
 from frames import Frame, Transform, decode, encode
+from history import FrameHistory
 from sources import Clock, Source
 
 log = logging.getLogger(__name__)
@@ -35,6 +39,8 @@ class Feed:
         jpeg_quality: int = 85,
         retry_seconds: float = 2.0,
         clock: Clock = time.monotonic,
+        history: float = 0.0,
+        on_frame: Callable[[float, Frame], None] | None = None,
     ):
         self.name = name
         self.delay = delay
@@ -44,6 +50,9 @@ class Feed:
         self._retry = retry_seconds
         self._clock = clock
         self._buffer = DelayBuffer(delay)
+        self._history: FrameHistory[Frame | bytes] | None = FrameHistory(history) if history > 0 else None
+        self._on_frame = on_frame
+        self._watcher_failed = False
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -93,6 +102,14 @@ class Feed:
         with self._lock:
             return self._buffer.delayed(now)
 
+    def item_at(self, t: float) -> Frame | bytes | None:
+        """The frame (as stored, see `live_item`) that was the newest at time `t` on the feed's clock, or None
+        when it is no longer kept (see `history`) or the camera is not delivering."""
+        if self._history is None or self._live is None:
+            return None
+        with self._lock:
+            return self._history.at(t)
+
     def buffered_seconds(self, now: float) -> float:
         with self._lock:
             return self._buffer.buffered_seconds(now)
@@ -104,8 +121,18 @@ class Feed:
         now = self._clock()
         with self._lock:
             self._buffer.push(now, item)
+            if self._history is not None:
+                self._history.push(now, item)
         self._live = frame
         self._report_rate(frame, now)
+        if self._on_frame is not None:
+            try:
+                self._on_frame(now, frame)
+                self._watcher_failed = False
+            except Exception:  # a bug in the watcher must not stop the camera; log it once, not every frame
+                if not self._watcher_failed:
+                    log.exception("%s: frame watcher failed", self.name)
+                self._watcher_failed = True
 
     def _report_rate(self, frame: Frame, now: float) -> None:
         """Log the size and frame rate the source really delivers, once, a few seconds after connecting.
@@ -137,6 +164,8 @@ class Feed:
             self.error = None
             with self._lock:
                 self._buffer.clear()  # don't replay frames from before the gap
+                if self._history is not None:
+                    self._history.clear()
             self._count_start = None
             try:
                 while not self._stop.is_set():

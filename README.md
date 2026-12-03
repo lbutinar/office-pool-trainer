@@ -64,20 +64,25 @@ issue with the *Idea / feature* template.
 ## Running the replay
 ```
 pip install -r requirements.txt
-python replay/web.py --camera 0 --delay 10
+python replay/web.py --camera 0
 ```
 Then open http://localhost:8000/screen (on the table PC, Edge opens it full screen by itself, see
-[docs/deployment.md](docs/deployment.md)). The screen shows the table about 10 seconds late, with a small live
-picture in the corner so you can line up the next shot. Until 10 seconds have been recorded it shows the live
-picture and counts down.
+[docs/deployment.md](docs/deployment.md)). The screen shows the table live. When you take a shot, the app
+sees the balls move and then stop, and plays the shot back once at normal speed, from a second before the
+hit until the balls stopped, with a small live picture in the corner so you can line up the next shot. Then
+it goes back to live by itself. Press `d` for the stage 1 view instead: the whole table 10 seconds late
+(`--delay`).
 
 No camera yet? You don't need one:
 ```
-python replay/web.py --camera test --delay 5
+python replay/web.py --camera test
 ```
-`test` is a generated table with a moving ball and a clock: compare the clock in the replay with the one in
-the live corner to see the delay. You can also pass a video file (`--camera clip.mp4`); it plays in real
-time and loops, as if a camera were filming it.
+`test` is a generated table whose ball is hit every 11 seconds: it rolls, slows down and stops, and then the
+replay starts. You can also pass a video file (`--camera clip.mp4`); it plays in real time and loops, as if a
+camera were filming it.
+
+Shot detection will need tuning on the real table (an arm over the cloth also counts as motion). How it works,
+its options and how to tune them on a clip: [docs/shot-detection.md](docs/shot-detection.md).
 
 `replay/replay.py` is the first version of the same screen, drawn in its own window instead of a browser. It
 takes the same camera options plus `--fullscreen` and `--screen 1920x1080`, and stays until the web screen has
@@ -89,13 +94,15 @@ Useful options (all in `python replay/web.py --help`):
 |---|---|
 | `--camera` | Table camera: device index (`0`), stream URL, video file or `test` |
 | `--stroke` | Second camera for the stroke, shown on the right, for example a phone running an IP camera app (`http://<phone>:8080/video`) |
-| `--delay` | Seconds of delay (default 10) |
+| `--delay` | Seconds of delay for the fixed delay view, key `d` (default 10) |
+| `--shot-motion`, `--shot-still`, ... | When the table counts as moving and when a shot is over, see [docs/shot-detection.md](docs/shot-detection.md) |
 | `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
 | `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
 | `--host`, `--port` | Where the web screen listens (default `127.0.0.1:8000`, this PC only) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
-Keys on the screen: `d` replay, `l` live, `i` live corner on/off, `f` full screen on/off.
+Keys on the screen: `a` live with shot replays (the default), `d` fixed delay, `l` live only, `r` replay
+the last shot, `space` skip the replay, `i` live corner on/off, `f` full screen on/off.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
 itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and

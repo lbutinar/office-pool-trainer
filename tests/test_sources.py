@@ -38,12 +38,37 @@ def test_pacer_does_not_burst_after_falling_behind():
     assert t.slept == pytest.approx(0.1)
 
 
-def test_test_pattern_has_requested_size_and_changes():
+def test_test_pattern_has_requested_size():
     t = FakeTime()
-    src = TestPatternSource(320, 180, 30, t.clock, t.sleep, wall_clock=lambda: 0.0)
-    first, second = src.read(), src.read()
-    assert first.shape == (180, 320, 3)
-    assert not np.array_equal(first, second)
+    src = TestPatternSource(320, 180, 30, t.clock, t.sleep)
+    assert src.read().shape == (180, 320, 3)
+
+
+def test_test_pattern_ball_is_still_between_shots_and_rolls_during_them():
+    t = FakeTime()
+    src = TestPatternSource(320, 180, 30, t.clock, t.sleep, first=2.0, period=10.0)
+    assert src.ball_at(0.0) == src.ball_at(1.9)  # waiting for the first shot
+    assert src.ball_at(1.9)[1] == 0 and src.ball_at(2.0)[1] == 1
+    rolling = [src.ball_at(2.0 + i / 10)[0] for i in range(1, 20)]
+    assert len(set(rolling)) == len(rolling)  # moves every frame
+    stopped = 2.0 + src.roll_seconds(0)
+    assert src.ball_at(stopped) == src.ball_at(11.9)  # still until the next shot
+    assert src.ball_at(12.0)[0] == src.ball_at(11.9)[0] and src.ball_at(12.0)[1] == 2
+    assert src.ball_at(12.1)[0] != src.ball_at(12.0)[0]
+    r = src.radius
+    for i in range(100):
+        x, y = src.ball_at(i / 2)[0]
+        assert r <= x <= 320 - r and r <= y <= 180 - r  # stays on the table
+
+
+def test_test_pattern_frames_only_change_while_the_ball_rolls():
+    t = FakeTime()
+    src = TestPatternSource(160, 90, 10, t.clock, t.sleep, first=1.0, period=6.0)
+    frames = [src.read() for _ in range(60)]  # 6 s at 10 fps
+    changed = [not np.array_equal(a, b) for a, b in zip(frames, frames[1:], strict=False)]
+    assert not any(changed[:9])  # before the shot
+    assert all(changed[10:30])  # rolling
+    assert not any(changed[40:])  # stopped
 
 
 @pytest.fixture

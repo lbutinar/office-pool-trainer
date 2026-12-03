@@ -1,0 +1,133 @@
+"""Automatic replay of every shot: turns detected shots into clips and keeps time while one plays.
+
+The table feed calls `on_frame` for every frame (on its reader thread). When the detector reports the end of
+a shot, its clip starts playing at once, at normal speed: from `before` seconds before the motion started to
+`after` seconds after it stopped, at most `longest` seconds (the end is kept if it has to be shortened). The
+web app asks `frame_time` which moment of the buffered camera pictures to show, so the table and stroke
+pictures stay in step, and `status` tells the screen what is playing.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from frames import Frame
+from shots import Shot, ShotDetector
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class ClipSettings:
+    """Which part of a shot is replayed. Command-line options in `options.py`."""
+
+    before: float = 1.0  # seconds shown before the motion started
+    after: float = 0.5  # seconds shown after the motion stopped
+    longest: float = 10.0  # the longest clip, in seconds
+
+
+@dataclass(frozen=True)
+class Clip:
+    """A replay: shot number `number`, from `start` to `end` on the feed's clock."""
+
+    number: int
+    start: float
+    end: float
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+def clip_for(shot: Shot, number: int, settings: ClipSettings) -> Clip:
+    end = shot.end + settings.after
+    return Clip(number, max(shot.start - settings.before, end - settings.longest), end)
+
+
+@dataclass(frozen=True)
+class Playback:
+    clip: Clip
+    started: float  # when playing started, on the same clock
+
+    def position(self, now: float) -> float:
+        """Seconds into the clip, held at the end once it has played."""
+        return min(max(0.0, now - self.started), self.clip.duration)
+
+    def playing(self, now: float) -> bool:
+        return now - self.started < self.clip.duration
+
+
+class ShotReplay:
+    """Detects shots on the table feed and plays each one back once."""
+
+    def __init__(
+        self,
+        detector: ShotDetector | None = None,
+        clip: ClipSettings | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.detector = detector or ShotDetector()
+        self.clip_settings = clip or ClipSettings()
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._shots = 0
+        self._last: Clip | None = None
+        self._playback: Playback | None = None
+
+    def on_frame(self, t: float, frame: Frame) -> None:
+        """Called by the table feed with every frame and its time."""
+        shot = self.detector.update(t, frame)
+        if shot is not None:
+            self.add(shot, t)
+
+    def add(self, shot: Shot, now: float) -> Clip:
+        """A shot has ended: play it from `now`."""
+        with self._lock:
+            self._shots += 1
+            clip = clip_for(shot, self._shots, self.clip_settings)
+            self._last = clip
+            self._playback = Playback(clip, now)
+        log.info("shot %d: %.1f s of motion, replaying %.1f s", clip.number, shot.duration, clip.duration)
+        return clip
+
+    def replay_last(self) -> bool:
+        """Play the last shot again. False when there has been no shot yet."""
+        with self._lock:
+            if self._last is None:
+                return False
+            self._playback = Playback(self._last, self._clock())
+            return True
+
+    def skip(self) -> bool:
+        """Stop the replay that is playing. False when none is."""
+        with self._lock:
+            playing = self._playback is not None and self._playback.playing(self._clock())
+            self._playback = None
+            return playing
+
+    def frame_time(self, now: float) -> float | None:
+        """The moment of the buffered pictures to show now, or None when nothing was replayed (or after
+        Skip). After a clip has played, its last moment is held until the screen goes back to live."""
+        playback = self._playback
+        return None if playback is None else playback.clip.start + playback.position(now)
+
+    def status(self, now: float) -> dict:
+        """What the screen needs: the shots so far, the live motion (for tuning) and the replay playing."""
+        playback = self._playback
+        replay = None
+        if playback is not None and playback.playing(now):
+            replay = {
+                "shot": playback.clip.number,
+                "position": round(playback.position(now), 2),
+                "duration": round(playback.clip.duration, 2),
+            }
+        return {
+            "shots": self._shots,
+            "moving": self.detector.moving,
+            "motion": round(self.detector.motion, 3),
+            "replay": replay,
+        }

@@ -1,12 +1,14 @@
 // Table screen: asks the server what each camera is doing and shows the right stream with its caption.
-// Same rules as screen.py: replay with a live inset, the live picture with a countdown while the replay
-// fills up, NO SIGNAL when a camera is gone. After a deploy the server restarts; the page reconnects and
-// reloads itself so new page code is picked up.
+// By default it shows the table live and, when the server reports that a shot has ended, plays the shot back
+// (the `shot` streams, in step on every camera), then returns to live by itself. The fixed delay of stage 1
+// (key d) and live only (key l) are still there. NO SIGNAL when a camera is gone. After a deploy the server
+// restarts; the page reconnects and reloads itself so new page code is picked up.
 "use strict";
 
-const POLL_MS = 500;
+const POLL_MS = 250; // a replay starts at most this long after the server found the shot
 
-const mode = { replay: true, inset: true };
+// view: "shots" (live, and every shot replayed), "delay" (everything `delay` seconds late) or "live".
+const mode = { view: "shots", inset: true };
 let started = null; // server run id from /api/status
 let last = null; // last status, to redraw at once on a key press
 
@@ -16,21 +18,32 @@ const panels = {
   inset: $("#inset"),
   side: $("#side"),
 };
+const progress = $("#progress");
 
 // What one panel shows for one feed: a stream view or a message, and a caption.
-function feedPanel(feed, delay, replay, prefix = "") {
+function feedPanel(feed, status, prefix = "") {
   if (!feed || !feed.connected) {
     return { view: null, message: "NO SIGNAL", caption: prefix.trim(), color: "muted" };
   }
-  if (!replay) {
-    return { view: "live", caption: `${prefix}LIVE`, color: "live" };
+  if (mode.view === "delay") {
+    const delay = status.delay;
+    if (feed.replay_ready) {
+      return { view: "replay", caption: `${prefix}REPLAY -${delay} s`, color: "replay" };
+    }
+    const remaining = Math.max(1, Math.ceil(delay - feed.buffered));
+    // The replay stream sends the live picture until the buffer is full, then switches by itself.
+    return { view: "replay", caption: `${prefix}LIVE - replay starts in ${remaining} s`, color: "live" };
   }
-  if (feed.replay_ready) {
-    return { view: "replay", caption: `${prefix}REPLAY -${delay} s`, color: "replay" };
+  const replay = shotReplay(status);
+  if (replay) {
+    return { view: "shot", caption: `${prefix}REPLAY  shot ${replay.shot}`, color: "replay" };
   }
-  const remaining = Math.max(1, Math.ceil(delay - feed.buffered));
-  // The replay stream sends the live picture until the buffer is full, then switches by itself.
-  return { view: "replay", caption: `${prefix}LIVE - replay starts in ${remaining} s`, color: "live" };
+  return { view: "live", caption: `${prefix}LIVE`, color: "live" };
+}
+
+// The shot being replayed, or null.
+function shotReplay(status) {
+  return mode.view === "shots" ? status.shots.replay : null;
 }
 
 function setStream(img, url) {
@@ -41,13 +54,14 @@ function setStream(img, url) {
   }
 }
 
-function streamUrl(name, view) {
-  // The run id makes the browser open a fresh stream after the server restarts.
-  return view ? `/stream/${name}/${view}?run=${started}` : null;
+function streamUrl(name, view, slot) {
+  // The run id makes the browser open a fresh stream after the server restarts. The slot keeps two pictures
+  // of the same stream (main and inset, while switching) from sharing one download.
+  return view ? `/stream/${name}/${view}?run=${started}&in=${slot}` : null;
 }
 
 function show(el, name, p) {
-  setStream(el.querySelector(":scope > img"), streamUrl(name, p.view));
+  setStream(el.querySelector(":scope > img"), streamUrl(name, p.view, el.id));
   const message = el.querySelector(":scope > .message");
   if (message) message.textContent = p.message || "";
   const caption = el.querySelector(":scope > .caption");
@@ -56,24 +70,53 @@ function show(el, name, p) {
 }
 
 function render(status) {
-  const { feeds, delay } = status;
-  show(panels.main, "table", feedPanel(feeds.table, delay, mode.replay));
+  const { feeds } = status;
+  const main = feedPanel(feeds.table, status);
+  show(panels.main, "table", main);
 
   const hasStroke = "stroke" in feeds;
   panels.side.hidden = !hasStroke;
   if (hasStroke) {
-    show(panels.side, "stroke", feedPanel(feeds.stroke, delay, mode.replay, "STROKE  "));
+    show(panels.side, "stroke", feedPanel(feeds.stroke, status, "STROKE  "));
   }
 
-  const table = feeds.table;
-  const inset = mode.replay && mode.inset && table.connected && table.replay_ready;
+  // While the table shows the past, a live corner lets players line up the next shot.
+  const inset = mode.inset && feeds.table.connected && main.color === "replay";
   panels.inset.hidden = !inset;
   show(panels.inset, "table", inset ? { view: "live", caption: "LIVE", color: "live" } : { view: null, caption: "" });
+
+  showProgress(main.color === "replay" ? shotReplay(status) : null);
+}
+
+// --- Replay bar: how far the replay is, moved smoothly between status updates.
+
+let bar = null; // { position, duration, at } of the replay shown, or null
+let drawing = false; // whether the drawing loop runs
+
+function showProgress(replay) {
+  progress.hidden = replay === null;
+  bar = replay && { position: replay.position, duration: replay.duration, at: performance.now() };
+  if (bar && !drawing) {
+    drawing = true;
+    requestAnimationFrame(drawProgress);
+  }
+}
+
+function drawProgress() {
+  if (!bar) {
+    drawing = false;
+    return;
+  }
+  const position = Math.min(bar.duration, bar.position + (performance.now() - bar.at) / 1000);
+  progress.querySelector(".fill").style.width = `${(100 * position) / bar.duration}%`;
+  progress.querySelector(".time").textContent = `1×   ${position.toFixed(1)} / ${bar.duration.toFixed(1)} s`;
+  requestAnimationFrame(drawProgress);
 }
 
 function goOffline() {
   $("#offline").hidden = false;
   for (const img of document.querySelectorAll("img")) setStream(img, null);
+  showProgress(null);
 }
 
 async function poll() {
@@ -96,11 +139,29 @@ async function poll() {
   }
 }
 
+// Replay last shot and Skip go to the server, so every screen follows.
+async function shotCommand(action) {
+  try {
+    await fetch(`/api/shots/${action}`, { method: "POST" });
+  } catch {
+    // offline: the next poll shows it
+  }
+}
+
 document.addEventListener("keydown", (event) => {
   switch (event.key.toLowerCase()) {
-    case "d": mode.replay = true; break;
-    case "l": mode.replay = false; break;
+    case "a": mode.view = "shots"; break;
+    case "d": mode.view = "delay"; break;
+    case "l": mode.view = "live"; break;
     case "i": mode.inset = !mode.inset; break;
+    case "r":
+      mode.view = "shots";
+      shotCommand("replay");
+      break;
+    case " ":
+      shotCommand("skip");
+      event.preventDefault();
+      return;
     case "f":
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen();

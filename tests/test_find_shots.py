@@ -1,0 +1,48 @@
+import cv2
+import pytest
+from find_shots import find_shots, parse_args, read_frames, report
+from frames import make_transform
+from shot_replay import ClipSettings
+from shots import ShotSettings
+from sources import TestPatternSource
+
+
+class FakeTime:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def clip(tmp_path):
+    """16 s of the test pattern at 15 fps: shots at 2 and 10 s."""
+    t = FakeTime()
+    source = TestPatternSource(320, 180, 15, t.clock, t.sleep, first=2.0, period=8.0)
+    path = str(tmp_path / "table.avi")
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"MJPG"), 15, (320, 180))
+    for _ in range(16 * 15):
+        writer.write(source.read())
+    writer.release()
+    return path
+
+
+def test_finds_the_shots_in_a_clip(clip):
+    shots, motion = find_shots(read_frames(clip, make_transform()), 15, ShotSettings())
+    assert [round(shot.start) for _, shot in shots] == [2, 10]
+    text = report(shots, motion, ClipSettings(), 0.05)
+    assert text.startswith("shot 1: motion 2.1-") and "shot 2: motion 10.1-" in text  # first frame moved
+    assert "median 0.000" in text
+
+
+def test_report_without_shots():
+    assert report([], [], ClipSettings(), 0.05) == "no shots found"
+
+
+def test_args():
+    args = parse_args(["clip.mp4", "--crop", "1,2,3,4", "--shot-still", "2"])
+    assert (args.clip, args.crop, args.shot_still) == ("clip.mp4", (1, 2, 3, 4), 2.0)

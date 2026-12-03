@@ -81,11 +81,12 @@ html, body {
 [data-color="replay"] { color: var(--replay); }
 [data-color="live"] { color: var(--live); }
 
-/* Live picture in the bottom-right corner of the main view while the replay runs. */
+/* Live picture in the top-right corner of the main view while a replay runs (decision record 0003: the
+   bottom is for the replay bar now and the score later). */
 #inset {
   position: absolute;
   right: 1.7vh;
-  bottom: 1.7vh;
+  top: 1.7vh;
   width: 28%;
   aspect-ratio: 16 / 9;
   border: 0.3vh solid var(--live);
@@ -97,6 +98,42 @@ html, body {
   top: 1vh;
   left: 1vh;
   font-size: calc(var(--text) * 0.7);
+}
+
+/* Replay bar along the bottom of the table picture: how far the shot replay is, its speed and its time. */
+#progress {
+  position: absolute;
+  left: 2vh;
+  right: 2vh;
+  bottom: 2vh;
+  display: flex;
+  align-items: center;
+  gap: 1.5vh;
+  padding: 0.8vh 1.2vh;
+  background: var(--label-bg);
+}
+
+#progress[hidden] { display: none; }
+
+#progress .track {
+  flex: 1;
+  height: 0.8vh;
+  background: rgb(255 255 255 / 0.2);
+}
+
+#progress .fill {
+  width: 0;
+  height: 100%;
+  background: var(--replay);
+}
+
+#progress .time {
+  margin: 0;
+  font-size: calc(var(--text) * 0.8);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  color: var(--replay);
 }
 
 #offline {

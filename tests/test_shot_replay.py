@@ -1,0 +1,119 @@
+import numpy as np
+import pytest
+from history import FrameHistory
+from shot_replay import Clip, ClipSettings, ShotReplay, clip_for
+from shots import Shot, ShotDetector, ShotSettings
+from sources import TestPatternSource
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_clip_runs_from_before_the_motion_to_after_it():
+    clip = clip_for(Shot(10.0, 14.0), 1, ClipSettings(before=1.0, after=0.5, longest=10.0))
+    assert (clip.start, clip.end) == (9.0, 14.5)
+
+
+def test_a_long_shot_keeps_its_end():
+    clip = clip_for(Shot(10.0, 25.0), 1, ClipSettings(before=1.0, after=0.5, longest=10.0))
+    assert (clip.start, clip.end, clip.duration) == (15.5, 25.5, 10.0)
+
+
+def test_shot_plays_once_at_normal_speed_then_holds_its_end():
+    clock = Clock()
+    shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5), clock=clock)
+    assert shots.frame_time(0.0) is None and shots.status(0.0)["replay"] is None
+    clip = shots.add(Shot(10.0, 13.0), now=14.5)
+    assert clip == Clip(1, 9.0, 13.5)
+    assert shots.frame_time(14.5) == 9.0
+    assert shots.frame_time(16.5) == 11.0  # 2 s later, 2 s further into the clip
+    assert shots.status(16.5) == {
+        "shots": 1,
+        "moving": False,
+        "motion": 0.0,
+        "replay": {"shot": 1, "position": 2.0, "duration": 4.5},
+    }
+    assert shots.status(19.0)["replay"] is None  # played
+    assert shots.frame_time(30.0) == 13.5  # the last moment, until the screen is back on live
+
+
+def test_a_new_shot_replaces_the_replay_playing():
+    shots = ShotReplay()
+    shots.add(Shot(0.0, 5.0), now=6.5)
+    shots.add(Shot(7.0, 8.0), now=9.5)
+    assert shots.status(9.5)["replay"]["shot"] == 2
+
+
+def test_skip_and_replay_last_shot():
+    clock = Clock()
+    shots = ShotReplay(clock=clock)
+    assert not shots.replay_last() and not shots.skip()
+    shots.add(Shot(0.0, 2.0), now=3.5)
+    clock.now = 4.0
+    assert shots.skip()
+    assert shots.status(4.0)["replay"] is None and shots.frame_time(4.0) is None
+    clock.now = 20.0
+    assert shots.replay_last()
+    assert shots.status(20.0)["replay"] == {"shot": 1, "position": 0.0, "duration": 3.5}
+    assert shots.frame_time(21.0) == pytest.approx(0.0)  # from 1 s before the shot again
+    clock.now = 30.0
+    assert not shots.skip()  # already played
+
+
+def test_on_frame_replays_shots_found_by_the_detector():
+    shots = ShotReplay(ShotDetector(ShotSettings(still=1.0)))
+    still = np.zeros((90, 160, 3), np.uint8)
+    moved = still.copy()
+    moved[30:60, 60:100] = 255
+    for i in range(60):  # 2 s at 30 fps: still, a big change for 1 s, still
+        shots.on_frame(i / 30, moved if 15 <= i < 45 and i % 2 else still)
+    assert shots.status(2.0)["shots"] == 0
+    for i in range(60, 120):
+        shots.on_frame(i / 30, still)
+    status = shots.status(4.0)
+    assert status["shots"] == 1 and status["replay"]["shot"] == 1
+
+
+def test_frame_history_finds_the_frame_shown_at_a_moment():
+    history = FrameHistory(seconds=2.0)
+    assert history.at(0.0) is None
+    for i in range(40):  # 5 s at 8 fps
+        history.push(i / 8, i)
+    assert len(history) == 17  # 2 s, both ends included
+    assert history.at(4.0) == 32
+    assert history.at(4.1) == 32
+    assert history.at(99.0) == 39
+    assert history.at(2.0) is None  # no longer kept
+    history.clear()
+    assert history.at(4.0) is None
+
+
+class FakeTime:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def test_test_pattern_shots_are_detected_and_replayed():
+    """The `--camera test` ball is hit every `period` seconds: each hit is found as one shot."""
+    t = FakeTime()
+    source = TestPatternSource(640, 360, 15, t.clock, t.sleep, first=2.0, period=9.0)
+    shots = ShotReplay(clock=t.clock)
+    for _ in range(int(30 * 15)):  # 30 s at 15 fps
+        shots.on_frame(t.now, source.read())
+    status = shots.status(t.now)
+    assert status["shots"] == 3  # hit at 2, 11 and 20 s; the next one at 29 s is not over yet
+    clip = shots._last
+    # The third shot rolls for source.roll_seconds(2) and starts at 20 s.
+    assert clip.start == pytest.approx(20.0 - 1.0, abs=0.1)
+    assert clip.end == pytest.approx(20.0 + source.roll_seconds(2) + 0.5, abs=0.4)

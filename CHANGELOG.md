@@ -3,6 +3,14 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Automatic shot replay on the web screen: it shows the table live, sees when the balls move and then stop,
+  and plays each shot back once at normal speed, with the stroke camera over the same seconds and a bar
+  showing how far it is. Then it goes back to live. Keys `r` (replay the last shot) and `space` (skip).
+- Shot detection options (`--shot-motion`, `--shot-pixel`, `--shot-still`, `--shot-shortest`,
+  `--shot-longest`, `--shot-width`, `--shot-gap`), replay options (`--replay-before`, `--replay-after`,
+  `--replay-longest`) and `--history` (seconds of every camera kept for replays, default 20).
+- `replay/find_shots.py` lists the shots found in a video file, for tuning those options on clips filmed at
+  the table.
 - Web screen (`replay/web.py`): the same replay as a web page at `/screen`, shown full screen by Edge in
   kiosk mode on the table PC. It reconnects and reloads by itself after every deploy. The first step of stage 2.
 - `install-app-task.ps1` sets up the web screen by default (the app without a console window, plus an Edge
@@ -18,6 +26,10 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- The web screen opens on the live table with shot replays instead of the fixed 10 s delay, which is now key
+  `d`. The live corner moved to the top right.
+- The `test` camera hits its ball every 11 s (it rolls, slows down and stops) instead of moving it all the
+  time, and no longer shows a clock, so it has shots to detect.
 - Cameras are asked for 1080p at 30 fps by default (was 720p at 30, which the table camera delivers at
   only 9 fps), and the camera opens in about 1 s instead of about 14 s on Windows.
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about

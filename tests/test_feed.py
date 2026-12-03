@@ -104,3 +104,34 @@ def test_feed_hands_out_buffered_items_without_decoding():
     feed.add_frame(solid(20))
     assert feed.delayed_item(clock.now) is first
     assert feed.live_item() is not first
+
+
+def test_feed_keeps_history_for_shot_replays():
+    clock = Clock()
+    feed = Feed("t", lambda: None, delay=1.0, jpeg_quality=0, clock=clock, history=3.0)
+    assert feed.item_at(0.0) is None
+    for i in range(40):  # 5 s at 8 fps
+        clock.now = i / 8
+        feed.add_frame(solid(i))
+    assert feed.item_at(2.5)[0, 0, 0] == 20
+    assert feed.item_at(1.0) is None  # older than the history
+    assert Feed("t", lambda: None, delay=1.0).item_at(0.0) is None  # no history kept
+
+
+def test_feed_shows_every_frame_to_its_watcher_and_survives_its_errors(caplog):
+    clock = Clock()
+    seen = []
+
+    def watcher(t, frame):
+        seen.append((t, int(frame[0, 0, 0])))
+        if len(seen) > 1:
+            raise ValueError("bug")
+
+    feed = Feed("t", lambda: None, delay=1.0, transform=lambda f: f + 1, clock=clock, on_frame=watcher)
+    with caplog.at_level(logging.ERROR, logger="feed"):
+        for i in range(4):
+            clock.now = i / 8
+            feed.add_frame(solid(i))
+    assert seen == [(0.0, 1), (0.125, 2), (0.25, 3), (0.375, 4)]  # transformed, with the feed's time
+    assert len([r for r in caplog.records if "watcher" in r.getMessage()]) == 1  # logged once
+    assert feed.live()[0, 0, 0] == 4

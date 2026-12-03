@@ -1,8 +1,10 @@
-"""Web screen: the instant replay as a web page, for a full-screen browser (Edge kiosk mode on the table PC).
+"""Web screen: the table as a web page that replays every shot, for a full-screen browser (Edge kiosk mode).
 
-Shows the same picture as `replay.py`, which it is replacing: the table camera a few seconds late, a live
-inset, and the stroke camera on the right. Open http://localhost:8000/screen once it runs. Without any
-camera, try `--camera test`. Run `python replay/web.py --help` for the options.
+Shows the table live, with the stroke camera on the right if there is one. When a shot ends (the balls
+moved, then the table was still again), it plays the shot back once at normal speed, then returns to live.
+The fixed delay of `replay.py`, which it is replacing, is a key away. Open http://localhost:8000/screen once
+it runs. Without any camera, try `--camera test`: its ball is hit every 11 s. Run
+`python replay/web.py --help` for the options.
 """
 
 from __future__ import annotations
@@ -20,12 +22,24 @@ from logging.handlers import RotatingFileHandler  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import uvicorn  # noqa: E402
-from options import add_camera_options, check_camera_options, make_feeds  # noqa: E402
+from options import (  # noqa: E402
+    add_camera_options,
+    add_shot_options,
+    check_camera_options,
+    check_shot_options,
+    make_feeds,
+    shot_settings,
+)
+from shot_replay import ShotReplay  # noqa: E402
+from shots import ShotDetector  # noqa: E402
 from webapp import create_app  # noqa: E402
 
 log = logging.getLogger("web")
 
-KEYS = "d replay   l live   i live inset on/off   f full screen on/off (keys work on the page)"
+KEYS = (
+    "a shot replays   d fixed delay   l live   r replay last shot   space skip replay   "
+    "i live inset on/off   f full screen on/off (keys work on the page)"
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -38,8 +52,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--port", type=int, default=8000, help="port to listen on (default 8000)")
     p.add_argument("--log-file", help="log to this file (kept to about 4 MB) instead of the console")
+    add_shot_options(p)
     args = p.parse_args(argv)
     check_camera_options(p, args)
+    check_shot_options(p, args)
     if not 1 <= args.port <= 65535:
         p.error("--port must be 1 to 65535")
     return args
@@ -61,8 +77,10 @@ def setup_logging(log_file: str | None) -> None:
 def main() -> None:
     args = parse_args()
     setup_logging(args.log_file)
-    table, stroke = make_feeds(args)
-    app = create_app(table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85)
+    shot, clip = shot_settings(args)
+    shots = ShotReplay(ShotDetector(shot), clip)
+    table, stroke = make_feeds(args, history=args.history, on_table_frame=shots.on_frame)
+    app = create_app(table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85, shots=shots)
     shown_host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host  # noqa: S104
     log.info("Screen at http://%s:%d/screen   Keys: %s", shown_host, args.port, KEYS)
     # log_config=None: uvicorn logs through our handlers (console or file). Streams never end by themselves,
