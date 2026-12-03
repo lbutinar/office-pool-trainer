@@ -3,6 +3,9 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Deploys warn on their GitHub Actions page (*Table PC setup is out of date*) when the table PC's app task
+  was set up by an older `install-app-task.ps1` and needs it run again. A deploy only restarts the task, so
+  after the phone remote arrived, the table PC kept listening on itself only until the script was run again.
 - The score (stage 2, step 4). During a game the remote has *Potted* and *Foul* for each player (in snooker a
   button per ball with its points, and a foul gives the opponent 4 points), a second tap to say what kind of
   foul it was (and in snooker the penalty, 4 to 7), *Undo* for the last tap, and *Swap turn*. The screen shows
