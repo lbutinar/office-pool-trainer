@@ -95,7 +95,9 @@ Useful options (all in `python replay/web.py --help`):
 | `--host`, `--port` | Where the web screen listens (default `127.0.0.1:8000`, this PC only) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
-Keys on the screen: `d` replay, `l` live, `i` live corner on/off, `f` full screen on/off.
+Move the mouse over the screen (or press `Esc`) for the controls bar: replay, live, the live corner,
+*Minimise* and *Close*. It hides again after a few seconds. Keys on the screen: `d` replay, `l` live, `i`
+live corner on/off, `f` full screen on/off.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
 itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and

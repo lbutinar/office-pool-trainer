@@ -25,7 +25,10 @@ from webapp import create_app  # noqa: E402
 
 log = logging.getLogger("web")
 
-KEYS = "d replay   l live   i live inset on/off   f full screen on/off (keys work on the page)"
+KEYS = (
+    "Esc controls (or move the mouse)   d replay   l live   i live inset on/off   f full screen on/off"
+    " (keys work on the page)"
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
