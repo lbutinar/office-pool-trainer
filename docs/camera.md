@@ -10,7 +10,7 @@ plugged straight into the PC, with OpenCV's default Windows backend (Media Found
 | 1280x720 at 60 fps | 1280x720 at 60 fps | **Cropped**: a zoomed-in window of the sensor, the edges of the view are lost |
 | 1280x720 at 30 fps | 1280x720 at **9 fps** | Falls back to a slow uncompressed mode |
 
-So `replay.py` asks for **1080p at 30 fps** by default. We chose a 180° lens because a narrower view came up
+So the app asks for **1080p at 30 fps** by default. We chose a 180° lens because a narrower view came up
 short of the table edges, and the 60 fps mode throws that width away again. Try 720p at 60 only if the table
 still fits in it once the camera hangs from the lamp.
 
@@ -19,20 +19,20 @@ The app logs what it really gets a few seconds after connecting, for example
 
 ## Opening the camera quickly
 Media Foundation normally takes about **14 seconds** to open this camera. With the setting
-`OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS=0` it takes about 1 second. `replay.py` sets it for you. It has to
-be set before OpenCV is loaded, so it sits at the very top of `replay.py`. It matters for every start and
+`OPENCV_VIDEOIO_MSMF_ENABLE_HW_TRANSFORMS=0` it takes about 1 second. The app sets it for you. It has to
+be set before OpenCV is loaded, so it sits at the very top of `web.py` and `replay.py`. It matters for every start and
 every reconnect.
 
 The other Windows backend (DirectShow) only reaches 30 fps if MJPG is requested *after* the frame size, and
 it opens in about 3 seconds. We don't use it.
 
 ## Load on the PC
-1080p at 30 fps with a 10 s replay: about 220 MB of memory and about 14% of the CPU (all 16 threads).
+Measured with stage 1's `replay.py`, 1080p at 30 fps with a 10 s replay: about 220 MB of memory and about 14% of the CPU (all 16 threads).
 
 ## Pointing it the right way
 - Upside down? Add `--rotate 180`.
-- The fisheye image is a circle. Once the camera hangs over the table, use `--crop x,y,w,h` to cut the
-  picture down to the table.
+- The fisheye image is a circle. Use `--crop x,y,w,h` to cut the picture down to the table. The camera hangs
+  from the lamp since 3 December 2026.
 
 ## Straightening the fisheye curve
 `--straighten` takes the curve out, so the cushions come out straight instead of bowed. Keep `--crop` as it

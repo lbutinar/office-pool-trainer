@@ -1,5 +1,5 @@
 # 0002 Stage 2: the table screen as a web app, with phones as remotes
-Status: proposed
+Status: accepted
 Date: 2026-12-02
 
 ## Context
@@ -123,9 +123,9 @@ Constraints:
 New dependencies: `fastapi` and `uvicorn` (runtime), `httpx` (tests, for FastAPI's test client).
 
 ### How we get there (one small PR each)
-1. Web server plus `/screen` with the same picture as today (replay, live inset, stroke camera), and the task
+1. *(Done: #22, controls bar #25.)* Web server plus `/screen` with the same picture as today (replay, live inset, stroke camera), and the task
    starts Edge in kiosk mode. `replay.py` stays as a fallback until the web screen is proven at the table.
-2. Shot detection and the automatic replay on the screen. The `test` camera gets shots (the ball moves, then
+2. *(Done: #26.)* Shot detection and the automatic replay on the screen. The `test` camera gets shots (the ball moves, then
    stops) so this can be tried without the table, and the thresholds get tuned on clips filmed at the table.
 3. The remote and games: the state machine, the home and player screens, the remote page with its QR code,
    the database and players, *Start game*, *End game* with the winner, *Replay last shot* and *Skip*. Versions

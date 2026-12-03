@@ -36,6 +36,14 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    option. Run the script again to change them. The phone's address stays in the task on this PC; never put
    it in the repo. To start now instead of at the next logon, run the command the script prints.
 
+   Running it again replaces the whole command line, so pass every option again, not only the new one.
+   To see what the app task runs now:
+   ```
+   (Get-ScheduledTask OfficePoolTrainer).Actions.Arguments
+   ```
+   The table PC runs with `-Camera 0 -ExtraArgs '--crop 460,290,1040,740 --straighten'`
+   (see [camera.md](camera.md)).
+
    The kiosk window has no title bar. Move the mouse (or press `Esc`) on the screen for the controls bar:
    *Minimise* and *Close* are there, as well as replay and live. `Alt+F4` closes it too. The script also
    puts a **Pool trainer screen** shortcut on the desktop, which opens the screen again after it was closed.
@@ -52,6 +60,25 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
 4. Set the PC to **log in automatically** and to start on its own after a power cut. The screen needs a
    logged-in desktop.
 5. Check *Settings > Actions > Runners*: the runner shows as **Idle**. Merge any PR and watch the *Deploy* run.
+
+## Phones on the office Wi-Fi
+The remote (stage 2, step 3) is a web page that phones open on the table PC, so the app must listen on the
+office network and Windows must let the phones in. Check it once, in an **administrator** PowerShell:
+
+1. `Get-NetConnectionProfile` must show the office network as **Private**. The rule below only applies there,
+   and the app must never be reachable from a public network.
+2. Allow port 8000 on private networks:
+   ```
+   New-NetFirewallRule -DisplayName "Office pool trainer" -Direction Inbound -Protocol TCP -LocalPort 8000 -Profile Private -Action Allow
+   ```
+3. Run `install-app-task.ps1` again with `--host 0.0.0.0` added to `-ExtraArgs` (and every other option it
+   already had), then restart the app task with the command it prints.
+4. `ipconfig` shows the PC's IPv4 address. On a phone on the office Wi-Fi, open `http://<address>:8000/screen`.
+   The live table means it works. A timeout means the network profile is not Private, or the Wi-Fi keeps
+   devices apart from each other.
+
+Anyone on the office network can then open the screen and, from step 3, use the remote. That is accepted in
+[decision 0002](decisions/0002-stage-2-web-app-on-the-table-pc.md).
 
 ## Safety: this repo is public and the runner is a real machine
 Anyone can open a pull request, and a workflow in a pull request can run commands. On a self-hosted runner that

@@ -14,7 +14,8 @@ We build it in stages, so the first useful part works early and the clever parts
 
 1. **Instant replay.** A camera above the table and a screen next to it. Take your shot, then watch it
    again about 10 seconds later, without touching anything. A phone on a small tripod at the end of the
-   table films the stroke itself. (`replay/replay.py`, see [Running the replay](#running-the-replay))
+   table films the stroke itself. Running at the table, and since grown into stage 2's web screen, which
+   replays each shot by itself (see [Running the replay](#running-the-replay)).
 2. **Games, score and a leaderboard.** The screen beside the table becomes the app, and a phone is its
    remote. Start a game, pick the players, and keep the score and the fouls with a tap. The screen replays
    every shot by itself, and a leaderboard shows wins, ball difference and fouls. After that, a library of
@@ -31,9 +32,9 @@ We build it in stages, so the first useful part works early and the clever parts
 | Item | What it does | Status |
 |---|---|---|
 | GEEKOM A5 mini PC (Ryzen 7 7730U, 16 GB, 500 GB) | Runs the apps and the camera processing | Set up, updates itself on every merge |
-| 180° fisheye USB camera with housing (1080p at 30 fps, 720p at 60 fps) | Sees the whole table from the lamp | Arrived and tested, see [docs/camera.md](docs/camera.md) |
-| LINDY 42680 USB 2.0 over Cat6 extender, 50 m | Carries the camera signal and power ~15 m through the ceiling, no socket needed at the lamp | Ordered |
-| Cat6 patch cable (~20 m) and zip ties | Links the two extender boxes; mounts the camera on the lamp | Ordered |
+| 180° fisheye USB camera with housing (1080p at 30 fps, 720p at 60 fps) | Sees the whole table from the lamp | Hangs from the lamp, see [docs/camera.md](docs/camera.md) |
+| LINDY 42680 USB 2.0 over Cat6 extender, 50 m | Carries the camera signal and power ~15 m through the ceiling, no socket needed at the lamp | Installed |
+| Cat6 patch cable (~20 m) and zip ties | Links the two extender boxes; mounts the camera on the lamp | Installed |
 | Screen next to the table (office TV or monitor) | Shows the replay, drills and leaderboard | To decide |
 
 The stroke camera is just an old phone or iPad on a tripod to start with.
@@ -47,10 +48,16 @@ lamp: the extender sends power up the same cable. The stroke camera (a phone on 
 - [ ] Decide where the screen and the mini PC go
 - [ ] Measure the table's playing surface and the height from the cloth to the lamp
 - [x] Set up the mini PC (it stays on Windows for now), see [docs/deployment.md](docs/deployment.md)
-- [ ] Run the cable through the ceiling and mount the camera on the lamp
-- [ ] First version: live and delayed replay on the screen (the app is ready; waiting for the camera on the lamp)
-- [ ] Agree how to build the second version, see the decision records in [docs/decisions](docs/decisions)
-- [ ] Second version: games, score, automatic replay and leaderboard (drills after that)
+- [x] Run the cable through the ceiling and mount the camera on the lamp
+- [x] First version: live and delayed replay on the screen
+- [x] Agree how to build the second version: decision records [0002](docs/decisions/0002-stage-2-web-app-on-the-table-pc.md)
+  and [0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md)
+- [x] Second version, step 1 and 2: the web screen in Edge, and the automatic replay of every shot
+- [x] Straighten the fisheye picture, so the cushions are straight
+- [ ] Check that a phone on the office Wi-Fi reaches the table PC (needed for the remote, see
+  [docs/deployment.md](docs/deployment.md#phones-on-the-office-wi-fi))
+- [ ] Second version, step 3: the phone remote, players and games
+- [ ] Then the score, the leaderboard with ratings, and daily backups (drills after that)
 
 ## How you can help
 Get involved. Bring ideas for drills, features and what the screen should show, test the early versions
