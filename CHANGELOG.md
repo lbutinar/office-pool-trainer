@@ -11,6 +11,9 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   `--replay-longest`) and `--history` (seconds of every camera kept for replays, default 20).
 - `replay/find_shots.py` lists the shots found in a video file, for tuning those options on clips filmed at
   the table.
+- Controls bar on the web screen: it shows when the mouse moves (or on `Esc`) and hides by itself, with
+  replay, live, the live corner, and *Minimise* and *Close* for the kiosk window, which has no title bar.
+  `install-app-task.ps1` adds a desktop shortcut that opens the screen again.
 - Web screen (`replay/web.py`): the same replay as a web page at `/screen`, shown full screen by Edge in
   kiosk mode on the table PC. It reconnects and reloads by itself after every deploy. The first step of stage 2.
 - `install-app-task.ps1` sets up the web screen by default (the app without a console window, plus an Edge

@@ -24,7 +24,8 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
 
 1. Install **Git** and **Python 3.12** (with the `py` launcher) for the account that will run the runner.
 2. Create the app tasks. They start at logon, in the logged-in user's session so the screen appears on the
-   monitor:
+   monitor. Run this in an **administrator** PowerShell (Windows only lets administrators register tasks
+   that start at logon; otherwise it stops with *Access is denied*):
    ```
    powershell -ExecutionPolicy Bypass -File scripts\install-app-task.ps1 -Camera 0 -Delay 10
    ```
@@ -35,8 +36,12 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    option. Run the script again to change them. The phone's address stays in the task on this PC; never put
    it in the repo. To start now instead of at the next logon, run the command the script prints.
 
-   To go back to the old OpenCV window, add `-Screen window`; that also removes the Edge task. Close a kiosk
-   window with `Alt+F4`.
+   The kiosk window has no title bar. Move the mouse (or press `Esc`) on the screen for the controls bar:
+   *Minimise* and *Close* are there, as well as replay and live. `Alt+F4` closes it too. The script also
+   puts a **Pool trainer screen** shortcut on the desktop, which opens the screen again after it was closed.
+
+   To go back to the old OpenCV window, add `-Screen window`; that also removes the Edge task and the
+   shortcut.
 3. Install the runner. On GitHub open *Settings > Actions > Runners > New self-hosted runner* (Windows) and
    follow the download steps. Then, in the runner folder (for example `C:\actions-runner`):
    ```

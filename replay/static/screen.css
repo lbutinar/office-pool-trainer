@@ -149,3 +149,67 @@ html, body {
 }
 
 #offline[hidden] { display: none; }
+
+/* The pointer only shows while the controls are up. */
+body.pointer, body.pointer * { cursor: default; }
+body.pointer button:not(:disabled) { cursor: pointer; }
+
+/* Controls bar, bottom centre, over everything (also over "Reconnecting…", so the screen can still be closed). */
+#controls {
+  position: fixed;
+  left: 50%;
+  bottom: 3vh;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1vh;
+  max-width: 96vw;
+  padding: 1.2vh;
+  border-radius: 1.2vh;
+  background: var(--label-bg);
+  font-size: calc(var(--text) * 0.8);
+}
+
+#controls[hidden], #controls [hidden] { display: none; }
+
+#controls .window-buttons {
+  display: flex;
+  gap: 1vh;
+  margin-left: 2vh;
+}
+
+#controls .window-buttons[hidden] { display: none; }
+
+#controls button {
+  padding: 1vh 2vh;
+  border: 0.2vh solid var(--muted);
+  border-radius: 0.8vh;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+}
+
+#controls button:hover:not(:disabled), #controls button:focus-visible {
+  background: rgb(255 255 255 / 0.12);
+  outline: none;
+}
+
+#controls button:disabled { opacity: 0.4; }
+
+#controls [data-action="shots"][aria-pressed="true"],
+#controls [data-action="delay"][aria-pressed="true"] { color: var(--replay); border-color: var(--replay); }
+#controls [data-action="live"][aria-pressed="true"],
+#controls [data-action="inset"][aria-pressed="true"] { color: var(--live); border-color: var(--live); }
+
+#controls .note {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+#controls .note:empty { display: none; }

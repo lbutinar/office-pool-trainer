@@ -10,9 +10,14 @@
   -Screen web (default): the app task runs replay\web.py without a console window, logging to
   logs\web.log, and a second task (<TaskName>Screen) opens Microsoft Edge in kiosk mode on the screen
   page. Edge opens a local start page first, which waits until the app answers. Edge stays open across
-  deploys: the page reconnects and reloads by itself.
+  deploys: the page reconnects and reloads by itself. A desktop shortcut, "Pool trainer screen", opens
+  the screen again after someone closes it.
 
-  -Screen window: the old OpenCV window (replay\replay.py, full screen). The Edge task is removed.
+  -Screen window: the old OpenCV window (replay\replay.py, full screen). The Edge task and the shortcut
+  are removed.
+
+  Run it in an administrator PowerShell: Windows only lets administrators register tasks that start at
+  logon.
 
 .PARAMETER Screen
   'web' (default) or 'window', see above.
@@ -45,6 +50,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $app = Join-Path $AppDir 'app'
 $screenTask = "${TaskName}Screen"
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Pool trainer screen.lnk'
 $user = "$env:USERDOMAIN\$env:USERNAME"
 
 $cameraArgs = '--camera "{0}" --delay {1}' -f $Camera, $Delay
@@ -84,9 +90,20 @@ if ($Screen -eq 'web') {
     Register-ScheduledTask -TaskName $screenTask -Action $edge -Trigger $trigger -Principal $principal `
         -Settings $edgeSettings -Force | Out-Null
     Write-Host "Task '$screenTask' registered. It opens the screen in Edge at logon."
-} elseif (Get-ScheduledTask -TaskName $screenTask -ErrorAction SilentlyContinue) {
-    Unregister-ScheduledTask -TaskName $screenTask -Confirm:$false
-    Write-Host "Task '$screenTask' removed."
+
+    # The screen's Close button closes the kiosk window; this desktop shortcut opens it again.
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+    $link.TargetPath = $Browser
+    $link.Arguments = $edgeArgs
+    $link.Description = 'Open the pool trainer screen (full screen)'
+    $link.Save()
+    Write-Host "Desktop shortcut '$(Split-Path $shortcut -Leaf)' created. It opens the screen again after Close."
+} else {
+    if (Get-ScheduledTask -TaskName $screenTask -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $screenTask -Confirm:$false
+        Write-Host "Task '$screenTask' removed."
+    }
+    if (Test-Path $shortcut) { Remove-Item $shortcut; Write-Host 'Desktop shortcut removed.' }
 }
 
 $now = "Stop-ScheduledTask $TaskName; Start-ScheduledTask $TaskName"

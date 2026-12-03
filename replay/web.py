@@ -37,8 +37,8 @@ from webapp import create_app  # noqa: E402
 log = logging.getLogger("web")
 
 KEYS = (
-    "a shot replays   d fixed delay   l live   r replay last shot   space skip replay   "
-    "i live inset on/off   f full screen on/off (keys work on the page)"
+    "Esc controls (or move the mouse)   a shot replays   d fixed delay   l live   r replay last shot   "
+    "space skip replay   i live inset on/off   f full screen on/off (keys work on the page)"
 )
 
 

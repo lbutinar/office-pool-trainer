@@ -86,6 +86,7 @@ function render(status) {
   show(panels.inset, "table", inset ? { view: "live", caption: "LIVE", color: "live" } : { view: null, caption: "" });
 
   showProgress(main.color === "replay" ? shotReplay(status) : null);
+  if (!controls.hidden) updateControls();
 }
 
 // --- Replay bar: how far the replay is, moved smoothly between status updates.
@@ -148,27 +149,131 @@ async function shotCommand(action) {
   }
 }
 
-document.addEventListener("keydown", (event) => {
-  switch (event.key.toLowerCase()) {
-    case "a": mode.view = "shots"; break;
-    case "d": mode.view = "delay"; break;
-    case "l": mode.view = "live"; break;
-    case "i": mode.inset = !mode.inset; break;
-    case "r":
+// --- Controls: a bar that shows when someone moves the mouse (or presses Esc) and hides again by itself.
+// Kiosk mode has no title bar, so Minimise and Close ask the app to do it (see window.py).
+
+const CONTROLS_HIDE_MS = 4000;
+const controls = $("#controls");
+let hideTimer = null;
+
+// One place for what the buttons and the keys do. False for an action that isn't about the picture.
+function setMode(action) {
+  switch (action) {
+    case "shots":
+    case "delay":
+    case "live":
+      mode.view = action;
+      break;
+    case "inset": mode.inset = !mode.inset; break;
+    case "replay-shot":
       mode.view = "shots";
       shotCommand("replay");
       break;
-    case " ":
+    case "skip":
       shotCommand("skip");
-      event.preventDefault();
-      return;
+      return true;
+    default: return false;
+  }
+  if (last) render(last);
+  updateControls();
+  return true;
+}
+
+function updateControls() {
+  const pressed = {
+    shots: mode.view === "shots",
+    delay: mode.view === "delay",
+    live: mode.view === "live",
+    inset: mode.view !== "live" && mode.inset,
+  };
+  for (const [action, on] of Object.entries(pressed)) {
+    controls.querySelector(`[data-action="${action}"]`).setAttribute("aria-pressed", String(on));
+  }
+  controls.querySelector('[data-action="inset"]').disabled = mode.view === "live";
+  controls.querySelector('[data-action="skip"]').disabled = !(last && shotReplay(last));
+  controls.querySelector(".window-buttons").hidden = last !== null && !last.window_controls;
+}
+
+function note(text) {
+  controls.querySelector(".note").textContent = text;
+}
+
+function showControls() {
+  if (controls.hidden) {
+    note("");
+    updateControls();
+    controls.hidden = false;
+    document.body.classList.add("pointer");
+  }
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(hideControls, CONTROLS_HIDE_MS);
+}
+
+function hideControls() {
+  clearTimeout(hideTimer);
+  if (controls.matches(":hover")) {
+    hideTimer = setTimeout(hideControls, CONTROLS_HIDE_MS); // still pointing at it
+    return;
+  }
+  if (controls.contains(document.activeElement)) document.activeElement.blur();
+  controls.hidden = true;
+  document.body.classList.remove("pointer");
+}
+
+async function windowAction(action) {
+  note("");
+  try {
+    const response = await fetch(`/api/window/${action}`, {
+      method: "POST",
+      headers: { "X-Screen-Control": "1" },
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.detail || `status ${response.status}`);
+    }
+    hideControls();
+  } catch (error) {
+    note(`Could not ${action} (${error.message}). Alt+F4 closes the screen.`);
+    showControls();
+  }
+}
+
+controls.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-action]");
+  if (!button) return;
+  const action = button.dataset.action;
+  if (!setMode(action)) windowAction(action);
+  showControls();
+});
+
+document.addEventListener("mousemove", (event) => {
+  // The browser sends a move without movement when the page (re)loads under a resting mouse: not a person.
+  if (event.movementX || event.movementY) showControls();
+});
+document.addEventListener("pointerdown", showControls);
+
+const KEYS = { a: "shots", d: "delay", l: "live", i: "inset", r: "replay-shot", " ": "skip" };
+
+document.addEventListener("keydown", (event) => {
+  const key = event.key.toLowerCase();
+  if (key === "escape") {
+    if (controls.hidden) showControls();
+    else hideControls();
+    return;
+  }
+  if (!controls.hidden) showControls(); // keep it up while someone uses the keyboard on it
+  if (key in KEYS) {
+    if (key === " ") event.preventDefault(); // space would also press the focused button
+    setMode(KEYS[key]);
+    return;
+  }
+  switch (key) {
     case "f":
       if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen();
-      return;
-    default: return;
+      break;
+    default: break;
   }
-  if (last) render(last);
 });
 
 poll();

@@ -197,3 +197,54 @@ def test_web_args():
 def test_bad_web_args_are_rejected(argv):
     with pytest.raises(SystemExit):
         parse_args(argv)
+
+
+class FakeWindow:
+    def __init__(self, available: bool = True, found: int = 1):
+        self.available, self.found = available, found
+        self.calls: list[str] = []
+
+    def minimise(self) -> int:
+        self.calls.append("minimise")
+        return self.found
+
+    def close(self) -> int:
+        self.calls.append("close")
+        return self.found
+
+
+LOCAL = ("127.0.0.1", 50000)
+CONTROL = {"X-Screen-Control": "1"}
+
+
+@pytest.mark.parametrize("action", ["minimise", "close"])
+def test_window_buttons_minimise_and_close_the_screen(feeds, action):
+    window = FakeWindow()
+    with TestClient(create_app(*feeds, window=window), client=LOCAL) as client:
+        response = client.post(f"/api/window/{action}", headers=CONTROL)
+    assert response.status_code == 200 and response.json() == {"windows": 1}
+    assert window.calls == [action]
+
+
+@pytest.mark.parametrize(
+    ("client_addr", "headers", "action", "code"),
+    [
+        (("192.168.1.20", 50000), CONTROL, "close", 403),  # another computer on the network
+        (LOCAL, {}, "close", 403),  # another web page: browsers can't add the header without asking first
+        (LOCAL, CONTROL, "maximise", 404),
+    ],
+)
+def test_window_actions_are_refused_from_elsewhere(feeds, client_addr, headers, action, code):
+    window = FakeWindow()
+    with TestClient(create_app(*feeds, window=window), client=client_addr) as client:
+        assert client.post(f"/api/window/{action}", headers=headers).status_code == code
+    assert window.calls == []
+
+
+def test_window_actions_say_when_they_cannot_work(feeds):
+    with TestClient(create_app(*feeds, window=FakeWindow(available=False)), client=LOCAL) as client:
+        assert client.post("/api/window/close", headers=CONTROL).status_code == 501
+        assert client.get("/api/status").json()["window_controls"] is False
+    with TestClient(create_app(*feeds, window=FakeWindow(found=0)), client=LOCAL) as client:
+        assert client.post("/api/window/close", headers=CONTROL).status_code == 404
+        assert client.get("/api/status").json()["window_controls"] is True
