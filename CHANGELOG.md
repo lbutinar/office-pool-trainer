@@ -3,6 +3,18 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Automatic shot replay on the web screen: it shows the table live, finds the balls on the cloth and sees
+  when they move and then stop, and plays each shot back once at normal speed, with the stroke camera over
+  the same seconds and a bar showing how far it is. Then it goes back to live. People around the table and
+  their cues don't count as a shot. Keys `r` (replay the last shot) and `space` (skip).
+- Shot detection options (`--shot-move`, `--shot-still`, `--shot-shortest`, `--shot-longest`,
+  `--shot-gap`, `--shot-width`, `--cloth-hue`, `--cloth-shadow`, `--ball-min`, `--ball-max`,
+  `--ball-edge`), replay options (`--replay-before`, `--replay-after`, `--replay-longest`) and `--history`
+  (seconds of every camera kept for replays, default 20).
+- `--camera test` draws a table whose white ball is hit every 11 seconds, so the shot replay can be tried
+  without a camera.
+- `replay/find_shots.py` lists the shots found in a video file and how many balls it found, for tuning those
+  options on clips filmed at the table.
 - Controls bar on the web screen: it shows when the mouse moves (or on `Esc`) and hides by itself, with
   replay, live, the live corner, and *Minimise* and *Close* for the kiosk window, which has no title bar.
   `install-app-task.ps1` adds a desktop shortcut that opens the screen again.
@@ -21,6 +33,10 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- The web screen opens on the live table with shot replays instead of the fixed 10 s delay, which is now key
+  `d`. The live corner moved to the top right.
+- The `test` camera hits its ball every 11 s (it rolls, slows down and stops) instead of moving it all the
+  time, and no longer shows a clock, so it has shots to detect.
 - Cameras are asked for 1080p at 30 fps by default (was 720p at 30, which the table camera delivers at
   only 9 fps), and the camera opens in about 1 s instead of about 14 s on Windows.
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about

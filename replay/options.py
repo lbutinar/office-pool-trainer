@@ -1,12 +1,18 @@
-"""Camera options shared by both screens: the OpenCV window (`replay.py`) and the web screen (`web.py`)."""
+"""Command-line options: the cameras (shared by the OpenCV window `replay.py` and the web screen `web.py`) and
+shot detection (web screen only)."""
 
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 
 from feed import Feed
-from frames import make_transform, parse_crop
+from frames import Frame, make_transform, parse_crop
+from shot_replay import ClipSettings
+from shots import ShotSettings
 from sources import TEST_PATTERN, open_source
+
+FrameWatcher = Callable[[float, Frame], None]
 
 
 def crop_arg(text: str) -> tuple[int, int, int, int]:
@@ -51,18 +57,130 @@ def check_camera_options(p: argparse.ArgumentParser, args: argparse.Namespace) -
         p.error("--jpeg-quality must be 0 to 100")
 
 
-def make_feed(name: str, spec: str, args: argparse.Namespace, rotate: int, crop=None) -> Feed:
+# (option, ShotSettings field, type, help). The default comes from ShotSettings.
+SHOT_OPTIONS = [
+    ("--shot-still", "still", float, "seconds without a ball moving that end a shot"),
+    ("--shot-shortest", "shortest", float, "shorter ball movement is not a shot (a nudge), in seconds"),
+    ("--shot-longest", "longest", float, "longer ball movement is not a shot (racking), in seconds"),
+    ("--shot-move", "move", float, "how far a ball must move to count, in ball widths"),
+    ("--shot-gap", "gap", float, "seconds back to the older picture balls are also compared with"),
+    ("--shot-width", "width", int, "width in pixels of the small picture the balls are found on"),
+    ("--cloth-hue", "cloth_hue", int, "how far a hue (0-179) may be from the cloth's to count as cloth"),
+    (
+        "--cloth-shadow",
+        "cloth_shadow",
+        float,
+        "how dark cloth in a shadow may get, as a share of its brightness",
+    ),
+    ("--ball-min", "ball_min", float, "the smallest ball's width, as a share of the cloth's width"),
+    ("--ball-max", "ball_max", float, "the largest ball's width, as a share of the cloth's width"),
+    (
+        "--ball-edge",
+        "edge",
+        float,
+        "how far a ball's centre must be from the cloth's edge, as a share of its width",
+    ),
+]
+
+
+def add_shot_options(p: argparse.ArgumentParser) -> None:
+    """Add the options for shot detection and the shot replay (defaults: ShotSettings, ClipSettings)."""
+    shot, clip = ShotSettings(), ClipSettings()
+    g = p.add_argument_group(
+        "shot detection",
+        "how balls are found, when they count as moving, and which part of a shot is replayed",
+    )
+    for option, field, kind, text in SHOT_OPTIONS:
+        default = getattr(shot, field)
+        g.add_argument(option, type=kind, default=default, help=f"{text} (default {default:g})")
+    g.add_argument(
+        "--replay-before",
+        type=float,
+        default=clip.before,
+        help=f"seconds replayed before the first ball moved (default {clip.before:g})",
+    )
+    g.add_argument(
+        "--replay-after",
+        type=float,
+        default=clip.after,
+        help=f"seconds replayed after the last ball stopped (default {clip.after:g})",
+    )
+    g.add_argument(
+        "--replay-longest",
+        type=float,
+        default=clip.longest,
+        help=f"the longest replay in seconds; longer shots are cut off at the end (default {clip.longest:g})",
+    )
+    g.add_argument(
+        "--history",
+        type=float,
+        default=20.0,
+        help="seconds of every camera kept in memory to replay shots from (default 20)",
+    )
+
+
+def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Reject shot options that cannot work (exits with a usage message)."""
+    if args.shot_width < 64:
+        p.error("--shot-width must be at least 64")
+    if not 0 <= args.cloth_hue <= 90:
+        p.error("--cloth-hue must be 0 to 90")
+    if not 0 <= args.ball_edge < 0.5:
+        p.error("--ball-edge must be 0 to 0.5")
+    if not 0 <= args.cloth_shadow <= 1:
+        p.error("--cloth-shadow must be 0 to 1")
+    if not 0 < args.ball_min < args.ball_max <= 1:
+        p.error("--ball-min and --ball-max must be more than 0, at most 1, and --ball-min the smaller")
+    for name in ("shot_still", "shot_gap", "shot_move", "replay_longest"):
+        if getattr(args, name) <= 0:
+            p.error(f"--{name.replace('_', '-')} must be more than 0")
+    for name in ("shot_shortest", "replay_before", "replay_after"):
+        if getattr(args, name) < 0:
+            p.error(f"--{name.replace('_', '-')} must not be negative")
+    if args.shot_longest < args.shot_shortest:
+        p.error("--shot-longest must not be less than --shot-shortest")
+    # A clip starts playing once the balls have been still for --shot-still, and its first frame must still be
+    # in memory then (and a little later, for Replay last shot).
+    needed = args.replay_longest + args.shot_still
+    if args.history < needed:
+        p.error(f"--history must be at least --replay-longest + --shot-still ({needed:g} s)")
+
+
+def shot_settings(args: argparse.Namespace) -> tuple[ShotSettings, ClipSettings]:
+    values = {field: getattr(args, option[2:].replace("-", "_")) for option, field, _, _ in SHOT_OPTIONS}
+    clip = ClipSettings(before=args.replay_before, after=args.replay_after, longest=args.replay_longest)
+    return ShotSettings(**values), clip
+
+
+def make_feed(
+    name: str,
+    spec: str,
+    args: argparse.Namespace,
+    rotate: int,
+    crop=None,
+    history: float = 0.0,
+    on_frame: FrameWatcher | None = None,
+) -> Feed:
     return Feed(
         name,
         lambda: open_source(spec, args.width, args.height, args.fps),
         args.delay,
         make_transform(rotate, crop),
         args.jpeg_quality,
+        history=history,
+        on_frame=on_frame,
     )
 
 
-def make_feeds(args: argparse.Namespace) -> tuple[Feed, Feed | None]:
-    """The table feed and, if `--stroke` was given, the stroke feed. Not started yet."""
-    table = make_feed("table", args.camera, args, args.rotate, args.crop)
-    stroke = make_feed("stroke", args.stroke, args, args.stroke_rotate) if args.stroke else None
+def make_feeds(
+    args: argparse.Namespace, history: float = 0.0, on_table_frame: FrameWatcher | None = None
+) -> tuple[Feed, Feed | None]:
+    """The table feed and, if `--stroke` was given, the stroke feed. Not started yet.
+
+    Both keep `history` seconds of frames for shot replays; `on_table_frame` sees every table frame.
+    """
+    table = make_feed("table", args.camera, args, args.rotate, args.crop, history, on_table_frame)
+    stroke = None
+    if args.stroke:
+        stroke = make_feed("stroke", args.stroke, args, args.stroke_rotate, history=history)
     return table, stroke

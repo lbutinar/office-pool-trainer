@@ -92,10 +92,21 @@ class FileSource:
         self._cap.release()
 
 
-class TestPatternSource:
-    """A generated table with a moving ball and a running clock, for testing without any camera or clip.
+def fold(x: float, lo: float, hi: float) -> float:
+    """Bounce `x` back into lo..hi as a ball bounces off the cushions."""
+    span = hi - lo
+    y = (x - lo) % (2 * span)
+    return lo + (2 * span - y if y > span else y)
 
-    Compare the clock in the replay with the clock in the live inset to see the delay.
+
+class TestPatternSource:
+    """A generated table where the cue ball is hit every `period` seconds, rolls, slows down and stops.
+
+    For trying the app, shot replays included, without any camera or clip. The first shot comes after
+    `first` seconds; each one rolls for 2.5 to 4 s, bouncing off the cushions. The shot number in the band
+    above the table changes when a shot starts, so a replay is easy to tell from the live picture. The
+    table is drawn like the real one from above (wooden rails, cloth-covered cushions, pockets on the edge),
+    so the shot detector finds its ball the same way.
     """
 
     __test__ = False  # not a pytest test class
@@ -107,38 +118,67 @@ class TestPatternSource:
         fps: int,
         clock: Clock = time.monotonic,
         sleep: Sleep = time.sleep,
-        wall_clock: Clock = time.time,
+        first: float = 3.0,
+        period: float = 11.0,
     ):
         self.width, self.height = width, height
+        self.first, self.period = first, period
         self._pacer = Pacer(fps, clock, sleep)
         self._clock = clock
-        self._wall_clock = wall_clock
         self._start = clock()
-        self._count = 0
+        self.radius = max(4, height // 40)
+        self.band = height // 10  # dark band above the table, for the label
+        self.rail = max(4, height // 30)  # wooden rail
+        self.cushion = max(3, height // 45)  # cloth-covered cushion inside the rail
+        edge = self.rail + self.cushion + self.radius  # nearest a ball's centre gets to the picture's edge
+        self.bounds = (edge, width - edge, self.band + edge, height - edge)  # x from, x to, y from, y to
+        self._rests = [(width * 0.3, (self.band + height) * 0.5)]  # where the ball lies before each shot
+
+    def roll_seconds(self, shot: int) -> float:
+        """How long shot number `shot` (from 0) rolls."""
+        return 2.5 + 0.75 * (shot % 3)
+
+    def _shot_path(self, shot: int, rest: tuple[float, float], u: float) -> tuple[float, float]:
+        """Where the ball is `u` seconds into shot number `shot`, starting from `rest`."""
+        angle = 0.5 + 2.39996 * shot  # the golden angle, so every shot goes somewhere new
+        distance = (0.8 + 0.4 * (shot % 2)) * self.width
+        roll = self.roll_seconds(shot)
+        done = 1 - (1 - min(u, roll) / roll) ** 2  # share of the distance covered, slowing down evenly
+        x0, x1, y0, y1 = self.bounds
+        x = fold(rest[0] + math.cos(angle) * distance * done, x0, x1)
+        y = fold(rest[1] + math.sin(angle) * distance * done, y0, y1)
+        return x, y
+
+    def ball_at(self, t: float) -> tuple[tuple[float, float], int]:
+        """The ball's position `t` seconds after the start, and the number of shots started by then."""
+        if t < self.first:
+            return self._rests[0], 0
+        shot = int((t - self.first) // self.period)
+        while len(self._rests) <= shot:  # where the earlier shots left the ball
+            done = len(self._rests) - 1
+            self._rests.append(self._shot_path(done, self._rests[done], math.inf))
+        return self._shot_path(shot, self._rests[shot], t - self.first - shot * self.period), shot + 1
 
     def read(self) -> Frame | None:
         self._pacer.wait()
-        t = self._clock() - self._start
-        w, h = self.width, self.height
+        (x, y), shots = self.ball_at(self._clock() - self._start)
+        w, h, top = self.width, self.height, self.band
         frame = np.zeros((h, w, 3), np.uint8)
-        frame[:] = (40, 110, 20)  # cloth green (BGR)
-        cv2.rectangle(frame, (0, 0), (w - 1, h - 1), (20, 50, 90), max(4, h // 30))  # cushions
-        r = max(4, h // 40)
-        x = int(r + (w - 2 * r) * (0.5 + 0.5 * math.sin(t * 1.3)))
-        y = int(r + (h - 2 * r) * (0.5 + 0.5 * math.sin(t * 0.9 + 1.0)))
-        cv2.circle(frame, (x, y), r, (245, 245, 245), -1, cv2.LINE_AA)
-        wall = self._wall_clock()
-        stamp = time.strftime("%H:%M:%S", time.localtime(wall)) + f".{int(wall * 10) % 10}"
+        frame[:top] = (30, 30, 30)
+        frame[top:] = (20, 50, 90)  # wooden rails (BGR)
+        r, c = self.rail, self.cushion
+        frame[top + r : h - r, r : w - r] = (30, 90, 15)  # cushions: the cloth, a little darker
+        frame[top + r + c : h - r - c, r + c : w - r - c] = (40, 110, 20)  # cloth green
+        for px in (r + c, w // 2, w - r - c):
+            for py in (top + r + c, h - r - c):
+                cv2.circle(frame, (px, py), max(6, h // 22), (10, 10, 10), -1, cv2.LINE_AA)  # pockets
+        cv2.circle(frame, (round(x), round(y)), self.radius, (245, 245, 245), -1, cv2.LINE_AA)
         scale = h / 360
+        label = f"test pattern   shot {shots}" if shots else "test pattern"
         cv2.putText(
-            frame, stamp, (int(20 * scale), h - int(24 * scale)), cv2.FONT_HERSHEY_SIMPLEX, scale,
-            (255, 255, 255), max(1, int(2 * scale)), cv2.LINE_AA,
+            frame, label, (int(20 * scale), int(top * 0.7)), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale,
+            (200, 200, 200), max(1, int(scale)), cv2.LINE_AA,
         )  # fmt: skip
-        cv2.putText(
-            frame, f"frame {self._count}", (int(20 * scale), int(40 * scale)), cv2.FONT_HERSHEY_SIMPLEX,
-            0.6 * scale, (200, 200, 200), max(1, int(scale)), cv2.LINE_AA,
-        )  # fmt: skip
-        self._count += 1
         return frame
 
     def close(self) -> None:

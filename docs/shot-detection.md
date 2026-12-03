@@ -1,0 +1,85 @@
+# Shot detection and the automatic replay
+
+The web screen (`replay/web.py`) shows the table live and replays every shot by itself, as decided in
+[0002](decisions/0002-stage-2-web-app-on-the-table-pc.md) (point 6) and
+[0003](decisions/0003-table-screen-layout-turns-and-rating.md) (point 2). This page explains how a shot is
+found, what the options do, and how to tune them on a clip filmed at the table.
+
+A shot is found by **finding the balls and watching whether they move**, not by watching the whole picture
+for motion. People walk around the table, lean over it and swing their cue all the time; none of that moves
+a ball. The first version measured motion and replayed arms and bodies, so at the table on 3 December 2026
+it was replaced by this one.
+
+## How it works
+1. Every table camera frame is shrunk to a small picture (`--shot-width`, 520 pixels wide).
+2. **Cloth:** the cloth's colour is taken from the middle of the picture (its hue, the median of the centre).
+   Every pixel within `--cloth-hue` (5 of 179) of that hue and at least `--cloth-shadow` (0.35) as bright
+   as the middle, so cloth in a shadow still counts, is cloth. The largest patch of cloth is the table;
+   everything outside it (rails, floor, people around the table) is ignored.
+3. **Balls** are the round holes in the cloth: patches that are not cloth colour, as wide as a ball
+   (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the cloth's width), about as tall as wide and mostly
+   filled. A ball's centre must be at least `--ball-edge` (2 % of the cloth's width) from the cloth's edge,
+   so the cushions and pockets don't count. A cue or an arm over the cloth is long and thin, so it is not a
+   ball; a hand covering a ball hides it, which is not movement either.
+4. **Moving:** every ball is paired with the nearest ball in the previous frame and in the frame
+   `--shot-gap` earlier (0.3 s), when each is the other's nearest. A ball has moved if its centre moved at
+   least `--shot-move` ball widths (0.15) and at most 2 ball widths in one frame (a bigger jump is two
+   different balls). The comparison over 0.3 s catches a ball that creeps slowly.
+5. A **shot** starts when the first ball moves and ends when no ball has moved for `--shot-still` (1.5 s).
+   Movement shorter than `--shot-shortest` (0.5 s, a nudge) or longer than `--shot-longest` (20 s,
+   racking) is not a shot.
+6. When a shot ends, the screen plays it back once at normal speed: from `--replay-before` (1 s) before the
+   first ball moved to `--replay-after` (0.5 s) after the last one stopped, at most `--replay-longest` (6 s:
+   a longer shot is replayed from the hit and cut off after 6 s). The stroke camera plays the same seconds beside it. Then the screen goes back to live.
+
+So a replay starts about 1.5 s after the last ball stops. Every camera keeps the last `--history` seconds
+(20 s) in memory for this, about 200 MB per camera at 1080p. Finding the balls costs about 6 ms per frame.
+
+On the screen, `r` plays the last shot again and `space` skips a replay; the controls bar has the same
+buttons. Later the phone remote gets *Replay last shot* and *Skip* too.
+
+## What fools it
+- **Balls hidden for a moment.** A player's arm or body over a ball hides it; when it shows again in the
+  same place it has not moved. Two balls touching look like one larger patch and may not count until they
+  part. A ball that rolls under an arm is lost for those frames, and the shot may end early if it stays
+  hidden for longer than `--shot-still`.
+- **Racking and placing balls by hand** move balls too. Racking takes longer than `--shot-longest` and is
+  ignored; putting the cue ball back on the spot is a short "shot" and gets a short replay.
+- **Shadows.** Cloth in a deep shadow (under someone leaning over the table) can be darker than
+  `--cloth-shadow` and leave a hole that looks like a ball. Lower it if that happens.
+- **A different cloth colour or a camera that sees beyond the table.** The cloth colour comes from the middle
+  of the picture, so cut the picture down to the table with `--crop`; the middle must be cloth.
+
+Skip and replay-last-shot cover the mistakes.
+
+## Tuning on a clip
+Film a few minutes of real play with the table camera (with the same `--crop` and `--rotate` you use at the
+table), then run:
+
+```
+python replay/find_shots.py table-clip.mp4 --crop 200,40,1520,1000
+```
+
+It reads the clip as fast as it can and prints every shot it finds, when it was found and what would be
+replayed, plus how many balls it found per frame:
+
+```
+shot 1: balls moved 12.3-16.1 s (3.8 s), found at 17.6 s, replay 11.3-16.6 s
+shot 2: balls moved 41.0-43.2 s (2.2 s), found at 44.7 s, replay 40.0-43.7 s
+balls found per frame: median 9, fewest 4, most 11
+```
+
+`--moves` adds a line for every second in which a ball moved (how many at once, in how many frames), which
+shows where a shot started, stopped or was cut in two. Compare it with what really happened in the clip:
+
+- **Fewer balls found than are on the table:** look at where they are. Near a cushion: lower `--ball-edge`.
+  Balls of a colour close to the cloth's: lower `--cloth-hue`. A different camera height changes the ball size: adjust `--ball-min` and `--ball-max`.
+- **Replays of nothing (no ball moved):** something on the cloth edge or a shadow is found as a ball and
+  jitters. Raise `--ball-edge` or `--shot-move`, or lower `--cloth-shadow`.
+- **Shots missing, or ending while a ball still creeps:** lower `--shot-move`, or raise `--shot-gap`.
+- **Two shots merged into one:** lower `--shot-still`.
+- **One shot cut in two (a slow ball that nearly stopped):** raise `--shot-still`.
+
+All shot options work the same in `find_shots.py` and `web.py`. On the running app, `/api/status` shows how
+many balls are found right now and how many are moving (`shots.balls`, `shots.moving_balls`).
+Put the options that work into the task on the table PC with `-ExtraArgs` (see [deployment.md](deployment.md)).

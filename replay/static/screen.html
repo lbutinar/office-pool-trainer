@@ -17,6 +17,10 @@
         <img alt="">
         <p class="caption"></p>
       </div>
+      <div id="progress" hidden>
+        <div class="track"><div class="fill"></div></div>
+        <p class="time"></p>
+      </div>
     </section>
     <section class="panel" id="side" hidden>
       <img alt="">
@@ -27,9 +31,12 @@
   <p id="offline" hidden>Reconnecting…</p>
   <!-- Shows when the mouse moves or Esc is pressed, hides again by itself. -->
   <nav id="controls" hidden aria-label="Screen controls">
-    <button type="button" data-action="replay">Replay</button>
+    <button type="button" data-action="shots">Shot replays</button>
+    <button type="button" data-action="delay">Fixed delay</button>
     <button type="button" data-action="live">Live</button>
     <button type="button" data-action="inset">Live inset</button>
+    <button type="button" data-action="replay-shot">Replay last shot</button>
+    <button type="button" data-action="skip">Skip</button>
     <span class="window-buttons">
       <button type="button" data-action="minimise">Minimise</button>
       <button type="button" data-action="close">Close</button>

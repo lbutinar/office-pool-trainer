@@ -4,6 +4,9 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from frames import as_jpeg, decode
+from options import shot_settings
+from shot_replay import ShotReplay
+from shots import Shot
 from web import parse_args
 from webapp import create_app, mjpeg, mjpeg_part, pick_item
 
@@ -14,6 +17,7 @@ class FakeFeed:
         self.live: bytes | None = None
         self.delayed: bytes | None = None
         self.buffered = 0.0
+        self.history: dict[float, bytes] = {}
         self.started = self.stopped = False
 
     def start(self) -> None:
@@ -27,6 +31,9 @@ class FakeFeed:
 
     def delayed_item(self, now: float):
         return self.delayed
+
+    def item_at(self, t: float):
+        return self.history.get(t)
 
     def buffered_seconds(self, now: float) -> float:
         return self.buffered
@@ -42,6 +49,14 @@ def test_pick_item_follows_the_screen_rules():
     assert pick_item(feed, "live", 0) == b"live"
     feed.live = None
     assert pick_item(feed, "replay", 0) is None  # camera gone: no stale replay
+
+
+def test_pick_item_for_a_shot_replay():
+    feed = FakeFeed("table")
+    feed.live, feed.history = b"live", {3.0: b"shot"}
+    assert pick_item(feed, "shot", 10, shot_time=3.0) == b"shot"
+    assert pick_item(feed, "shot", 10, shot_time=None) == b"live"  # nothing replayed: live
+    assert pick_item(feed, "shot", 10, shot_time=1.0) == b"live"  # no longer kept: live
 
 
 def test_mjpeg_sends_each_new_frame_once():
@@ -80,6 +95,7 @@ def test_status_reports_each_feed(feeds):
     with TestClient(create_app(table, stroke)) as client:
         status = client.get("/api/status").json()
     assert status["delay"] == 5.0 and status["started"]
+    assert status["shots"] == {"shots": 0, "moving": False, "balls": 0, "moving_balls": 0, "replay": None}
     expected = {"connected": True, "buffered": 2.0, "replay_ready": False, "error": None}
     assert status["feeds"]["table"] == expected
     assert status["feeds"]["stroke"]["connected"] is False
@@ -106,6 +122,50 @@ def test_pages_are_served_without_caching(feeds):
         assert client.get("/static/screen.js").status_code == 200
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_shot_replay_status_skip_and_replay_last(feeds):
+    clock = Clock()
+    shots = ShotReplay(clock=clock)
+    with TestClient(create_app(*feeds, clock=clock, shots=shots)) as client:
+        assert client.post("/api/shots/replay").json() == {"replaying": False}  # no shot yet
+        shots.add(Shot(10.0, 12.0), now=13.5)
+        clock.now = 14.0
+        replay = client.get("/api/status").json()["shots"]["replay"]
+        assert replay == {"shot": 1, "position": 0.5, "duration": 3.5}
+        assert client.post("/api/shots/skip").json() == {"skipped": True}
+        assert client.get("/api/status").json()["shots"]["replay"] is None
+        assert client.post("/api/shots/skip").json() == {"skipped": False}
+        assert client.post("/api/shots/replay").json() == {"replaying": True}
+        assert client.get("/api/status").json()["shots"]["replay"]["position"] == 0.0
+
+
+def test_shot_stream_sends_the_replayed_moment_of_each_camera(feeds):
+    table, stroke = feeds
+    clock = Clock()
+    shots = ShotReplay(clock=clock)
+    table.live = as_jpeg(np.full((8, 8, 3), 200, np.uint8))
+    table.history = {9.0: as_jpeg(np.full((8, 8, 3), 50, np.uint8))}
+    shots.add(Shot(10.0, 12.0), now=13.5)  # the clip starts at 9.0
+    clock.now = 13.5
+    app = create_app(table, stroke, clock=clock, shots=shots)
+    route = next(r for r in app.routes if getattr(r, "path", "") == "/stream/{name}/{view}")
+    response = route.endpoint("table", "shot")
+
+    async def first_frame():
+        return await anext(response.body_iterator)
+
+    part = asyncio.run(first_frame())
+    jpeg = part.split(b"\r\n\r\n", 1)[1][:-2]
+    assert abs(int(decode(jpeg).mean()) - 50) <= 2  # the frame from 9.0, not live
+
+
 @pytest.mark.parametrize(
     "path", ["/static/nope.js", "/static/..%2Fwebapp.py", "/stream/nope/live", "/stream/table/sideways"]
 )
@@ -117,8 +177,32 @@ def test_unknown_paths_are_not_found(feeds, path):
 def test_web_args():
     args = parse_args(["--camera", "test", "--port", "8001"])
     assert (args.host, args.port, args.log_file, args.delay) == ("127.0.0.1", 8001, None, 10)
+    assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 6, 20)
+    args = parse_args(["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0"])
+    assert (args.shot_move, args.cloth_hue, args.ball_edge, args.replay_before) == (0.3, 8, 0.0, 0.0)
+    shot, clip = shot_settings(args)
+    assert (shot.move, shot.cloth_hue, shot.edge, clip.before) == (0.3, 8, 0.0, 0.0)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--port", "0"],
+        ["--shot-move", "0"],
+        ["--cloth-hue", "100"],
+        ["--cloth-shadow", "2"],
+        ["--ball-min", "0.05", "--ball-max", "0.02"],
+        ["--ball-edge", "0.6"],
+        ["--shot-still", "0"],
+        ["--shot-width", "8"],
+        ["--replay-after", "-1"],
+        ["--shot-shortest", "5", "--shot-longest", "2"],
+        ["--history", "5"],  # shorter than the longest replay
+    ],
+)
+def test_bad_web_args_are_rejected(argv):
     with pytest.raises(SystemExit):
-        parse_args(["--port", "0"])
+        parse_args(argv)
 
 
 class FakeWindow:
