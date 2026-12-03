@@ -7,7 +7,7 @@ import argparse
 from collections.abc import Callable
 
 from feed import Feed
-from frames import Frame, make_transform, parse_crop
+from frames import LENS_FOCAL, Frame, Transform, make_transform, parse_crop
 from shot_replay import ClipSettings
 from shots import ShotSettings
 from sources import TEST_PATTERN, open_source
@@ -39,6 +39,21 @@ def add_camera_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--rotate", type=int, default=0, choices=[0, 90, 180, 270], help="turn the table image")
     p.add_argument("--crop", type=crop_arg, help="cut the table image to x,y,w,h (camera pixels)")
     p.add_argument(
+        "--straighten",
+        type=float,
+        nargs="?",
+        const=1.0,
+        metavar="STRENGTH",
+        help="take the fisheye curve out of the table image: 1 (the default) makes the cushions straight,"
+        " less keeps some of the curve (0.5 keeps balls round at the edges)",
+    )
+    p.add_argument(
+        "--lens-focal",
+        type=float,
+        default=LENS_FOCAL,
+        help=f"table lens, for --straighten: pixels per radian at 1920 wide (default {LENS_FOCAL:g})",
+    )
+    p.add_argument(
         "--stroke-rotate", type=int, default=0, choices=[0, 90, 180, 270], help="turn the stroke image"
     )
     p.add_argument(
@@ -55,6 +70,10 @@ def check_camera_options(p: argparse.ArgumentParser, args: argparse.Namespace) -
         p.error("--delay must be more than 0")
     if not 0 <= args.jpeg_quality <= 100:
         p.error("--jpeg-quality must be 0 to 100")
+    if args.straighten is not None and not 0 < args.straighten <= 1:
+        p.error("--straighten must be more than 0 and at most 1")
+    if args.lens_focal <= 0:
+        p.error("--lens-focal must be more than 0")
 
 
 # (option, ShotSettings field, type, help). The default comes from ShotSettings.
@@ -156,8 +175,7 @@ def make_feed(
     name: str,
     spec: str,
     args: argparse.Namespace,
-    rotate: int,
-    crop=None,
+    transform: Transform,
     history: float = 0.0,
     on_frame: FrameWatcher | None = None,
 ) -> Feed:
@@ -165,7 +183,7 @@ def make_feed(
         name,
         lambda: open_source(spec, args.width, args.height, args.fps),
         args.delay,
-        make_transform(rotate, crop),
+        transform,
         args.jpeg_quality,
         history=history,
         on_frame=on_frame,
@@ -179,8 +197,9 @@ def make_feeds(
 
     Both keep `history` seconds of frames for shot replays; `on_table_frame` sees every table frame.
     """
-    table = make_feed("table", args.camera, args, args.rotate, args.crop, history, on_table_frame)
+    table_transform = make_transform(args.rotate, args.crop, args.straighten, args.lens_focal)
+    table = make_feed("table", args.camera, args, table_transform, history, on_table_frame)
     stroke = None
     if args.stroke:
-        stroke = make_feed("stroke", args.stroke, args, args.stroke_rotate, history=history)
+        stroke = make_feed("stroke", args.stroke, args, make_transform(args.stroke_rotate), history=history)
     return table, stroke

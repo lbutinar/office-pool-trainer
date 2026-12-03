@@ -29,14 +29,78 @@ def parse_crop(text: str) -> tuple[int, int, int, int]:
     return x, y, w, h
 
 
-def make_transform(rotate: int = 0, crop: tuple[int, int, int, int] | None = None) -> Transform:
-    """Build a function that crops (in camera-image pixels) and then rotates clockwise by `rotate` degrees."""
+# The table camera's 180 degree lens: how many pixels from the centre of a 1920-wide image one radian of view
+# angle lands (an "equidistant" fisheye, which most of these lenses roughly are). Fitted on 3 December 2026 so
+# that the cushions come out straight, with the centre of the lens at the centre of the image.
+LENS_FOCAL = 528.0
+LENS_FOCAL_WIDTH = 1920
+# Show the view up to this angle from the centre at most: straight lines need the far edges of a 180 degree
+# view stretched without limit. The table, cropped, reaches about 60 degrees.
+_MAX_ANGLE = np.radians(65)
+
+
+def straighten_maps(
+    size: tuple[int, int],
+    region: tuple[int, int, int, int] | None = None,
+    strength: float = 1.0,
+    focal: float = LENS_FOCAL,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Maps for `cv2.remap` that take the fisheye curve out of a camera image of `size` (width, height).
+
+    `region` (x, y, w, h in camera pixels, as `--crop`; default the whole image) is the part to show: the
+    straightened picture reaches as far as the middle of each of its sides, up to 65 degrees from the
+    centre. `strength` 1 makes straight lines straight; less keeps some of the curve, which also stretches
+    the edges less (0.5 is a "stereographic" view, where balls stay round). `focal` is for a 1920-wide
+    image and is scaled to the real width.
+    """
+    if not 0 < strength <= 1:
+        raise ValueError(f"straighten strength must be more than 0 and at most 1, got {strength}")
+    width, height = size
+    f = focal * width / LENS_FOCAL_WIDTH
+    cx, cy = (width - 1) / 2, (height - 1) / 2
+    x, y, w, h = region if region is not None else (0, 0, width, height)
+
+    def out_offset(dist: float) -> float:  # distance from the centre on one axis, camera -> straightened
+        theta = min(abs(dist) / f, _MAX_ANGLE)  # view angle
+        return float(np.sign(dist) * f * np.tan(strength * theta) / strength)
+
+    left, right = out_offset(x - cx), out_offset(x + w - 1 - cx)
+    top, bottom = out_offset(y - cy), out_offset(y + h - 1 - cy)
+    xs, ys = np.meshgrid(
+        np.arange(round(right - left) + 1, dtype=np.float32) + np.float32(left),
+        np.arange(round(bottom - top) + 1, dtype=np.float32) + np.float32(top),
+    )
+    r_out = np.hypot(xs, ys)
+    theta = np.arctan(r_out * strength / f) / strength
+    scale = np.divide(f * theta, r_out, out=np.ones_like(r_out), where=r_out > 0)
+    return cv2.convertMaps(xs * scale + np.float32(cx), ys * scale + np.float32(cy), cv2.CV_16SC2)
+
+
+def make_transform(
+    rotate: int = 0,
+    crop: tuple[int, int, int, int] | None = None,
+    straighten: float | None = None,
+    focal: float = LENS_FOCAL,
+) -> Transform:
+    """Build a function that crops (in camera-image pixels) and then rotates clockwise by `rotate` degrees.
+
+    With `straighten` (a strength, see `straighten_maps`) the crop is also taken out of the fisheye curve.
+    """
     if rotate not in _ROTATIONS:
         raise ValueError(f"rotate must be one of {sorted(_ROTATIONS)}, got {rotate}")
+    if straighten is not None:
+        straighten_maps((16, 16), None, straighten, focal)  # a bad strength fails now, not later
     code = _ROTATIONS[rotate]
+    maps: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {}  # per camera image size
 
     def transform(frame: Frame) -> Frame:
-        if crop is not None:
+        if straighten is not None:
+            size = (frame.shape[1], frame.shape[0])
+            if size not in maps:
+                maps.clear()
+                maps[size] = straighten_maps(size, crop, straighten, focal)
+            frame = cv2.remap(frame, *maps[size], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        elif crop is not None:
             x, y, w, h = crop
             frame = frame[y : y + h, x : x + w]
         if code is not None:

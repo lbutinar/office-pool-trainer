@@ -8,6 +8,12 @@ def test_defaults():
     assert args.camera == "0" and args.delay == 10 and args.stroke is None
     assert args.screen == (1920, 1080) and args.crop is None
     assert (args.width, args.height, args.fps) == (1920, 1080, 30)
+    assert args.straighten is None
+
+
+def test_straighten_strength_is_optional():
+    assert parse_args(["--straighten"]).straighten == 1.0
+    assert parse_args(["--straighten", "0.6", "--camera", "test"]).straighten == 0.6
 
 
 def test_all_options():
@@ -20,7 +26,16 @@ def test_all_options():
 
 @pytest.mark.parametrize(
     "argv",
-    [["--delay", "0"], ["--screen", "big"], ["--crop", "1,2"], ["--jpeg-quality", "101"], ["--rotate", "45"]],
+    [
+        ["--delay", "0"],
+        ["--screen", "big"],
+        ["--crop", "1,2"],
+        ["--jpeg-quality", "101"],
+        ["--rotate", "45"],
+        ["--straighten", "0"],
+        ["--straighten", "1.5"],
+        ["--lens-focal", "0"],
+    ],
 )
 def test_bad_values_are_rejected(argv):
     with pytest.raises(SystemExit):

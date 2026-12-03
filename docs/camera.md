@@ -32,4 +32,20 @@ it opens in about 3 seconds. We don't use it.
 ## Pointing it the right way
 - Upside down? Add `--rotate 180`.
 - The fisheye image is a circle. Once the camera hangs over the table, use `--crop x,y,w,h` to cut the
-  picture down to the table. Straightening the fisheye curve comes with ball tracking (stage 3).
+  picture down to the table.
+
+## Straightening the fisheye curve
+`--straighten` takes the curve out, so the cushions come out straight instead of bowed. Keep `--crop` as it
+was, in the camera's own pixels: the straightened picture shows the cropped part, out to the middle of each
+side of the crop (its corners show a little more of the floor). The table PC runs with
+`--crop 460,290,1040,740 --straighten`.
+
+- The lens model: an "equidistant" fisheye centred on the image, 528 pixels per radian at 1920 wide. That
+  was fitted on 3 December 2026 so the cloth's edges came out straight. If the cushions still bow a little,
+  try `--lens-focal 500` or `560` (smaller straightens more).
+- `--straighten 0.7` keeps a little of the curve. The edges are then stretched less, so balls near the
+  cushions stay rounder and sharper. `1` (the default) makes straight lines straight.
+- If the table looks wider at one end than the other, the camera hangs a bit off-centre or tilted. That is
+  not the lens, and straightening does not change it.
+- It costs about 5 ms a frame (1080p camera, the crop above), and the straightened picture is larger
+  (about 1600x980), so JPEG takes a few ms more.

@@ -3,6 +3,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- `--straighten` takes the fisheye curve out of the table camera's picture, so the cushions are straight.
+  The lens is measured for the table camera (`--lens-focal` to adjust); see `docs/camera.md`.
 - Automatic shot replay on the web screen: it shows the table live, finds the balls on the cloth and sees
   when they move and then stop, and plays each shot back once at normal speed, with the stroke camera over
   the same seconds and a bar showing how far it is. Then it goes back to live. People around the table and
