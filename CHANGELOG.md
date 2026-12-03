@@ -56,6 +56,9 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- A shot replay fills the table picture: the small live picture in the corner is gone during shot replays. It
+  stays in fixed delay mode (`d`), where the table is never shown live, and *Live inset* (`i`) now works there
+  only.
 - The web screen follows decision record 0003, made bigger after trying it at the table: the table picture
   takes all the height above a slim strip for the game or the QR code (about 1660 x 900 instead of 1170 x 640
   on a 1920 x 1080 screen). The controls bar is always shown, as a slim row above the pictures, so it covers

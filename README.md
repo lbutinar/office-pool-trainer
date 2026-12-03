@@ -77,9 +77,9 @@ python replay/web.py --camera 0
 Then open http://localhost:8000/screen (on the table PC, Edge opens it full screen by itself, see
 [docs/deployment.md](docs/deployment.md)). The screen shows the table live. When you take a shot, the app
 sees the balls move and then stop, and plays the shot back once at normal speed, from a second before the
-hit until the balls stopped, with a small live picture in the corner so you can line up the next shot. Then
-it goes back to live by itself. Press `d` for the stage 1 view instead: the whole table 10 seconds late
-(`--delay`).
+hit until the balls stopped, using the whole picture. Then it goes back to live by itself. Press `d` for the
+stage 1 view instead: the whole table 10 seconds late (`--delay`), with a small live picture in the corner so
+you can line up the next shot.
 
 ### The phone remote
 Under the table picture, the screen shows a QR code. Scan it with a phone on the office Wi-Fi to open the
@@ -139,7 +139,7 @@ Useful options (all in `python replay/web.py --help`):
 The controls bar along the top of the screen has shot replays, fixed delay, live, the live corner,
 *Minimise* and *Close*. Keys on the screen: `a`
 live with shot replays (the default), `d` fixed delay, `l` live only, `r` replay the last shot, `space`
-skip the replay, `i` live corner on/off, `f` full screen on/off.
+skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
 itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and
