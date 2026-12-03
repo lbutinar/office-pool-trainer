@@ -14,6 +14,8 @@ def test_defaults():
 def test_straighten_strength_is_optional():
     assert parse_args(["--straighten"]).straighten == 1.0
     assert parse_args(["--straighten", "0.6", "--camera", "test"]).straighten == 0.6
+    assert parse_args(["--straighten", "--tilt", "-4.5"]).tilt == -4.5
+    assert parse_args(["--straighten", "--lens-centre", "960,540.5"]).lens_centre == (960, 540.5)
 
 
 def test_all_options():
@@ -35,6 +37,8 @@ def test_all_options():
         ["--straighten", "0"],
         ["--straighten", "1.5"],
         ["--lens-focal", "0"],
+        ["--tilt", "45"],
+        ["--lens-centre", "960"],
     ],
 )
 def test_bad_values_are_rejected(argv):

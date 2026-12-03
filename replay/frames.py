@@ -29,11 +29,13 @@ def parse_crop(text: str) -> tuple[int, int, int, int]:
     return x, y, w, h
 
 
-# The table camera's 180 degree lens: how many pixels from the centre of a 1920-wide image one radian of view
-# angle lands (an "equidistant" fisheye, which most of these lenses roughly are). Fitted on 3 December 2026 so
-# that the cushions come out straight, with the centre of the lens at the centre of the image.
-LENS_FOCAL = 528.0
-LENS_FOCAL_WIDTH = 1920
+# The table camera's 180 degree lens, in pixels of its 1920x1080 image: where the centre of the lens is, and
+# how far from it one radian of view angle lands (an "equidistant" fisheye, which most of these lenses roughly
+# are). Fitted on 3 December 2026 on a full frame, so that all four cushions come out straight and square.
+# The centre is not the middle of the image: it sits about 60 px lower.
+LENS_CENTRE = (966.7, 603.7)
+LENS_FOCAL = 498.0
+LENS_SIZE = (1920, 1080)
 # Show the view up to this angle from the centre at most: straight lines need the far edges of a 180 degree
 # view stretched without limit. The table, cropped, reaches about 60 degrees.
 _MAX_ANGLE = np.radians(65)
@@ -44,36 +46,56 @@ def straighten_maps(
     region: tuple[int, int, int, int] | None = None,
     strength: float = 1.0,
     focal: float = LENS_FOCAL,
+    tilt: float = 0.0,
+    centre: tuple[float, float] = LENS_CENTRE,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Maps for `cv2.remap` that take the fisheye curve out of a camera image of `size` (width, height).
 
     `region` (x, y, w, h in camera pixels, as `--crop`; default the whole image) is the part to show: the
     straightened picture reaches as far as the middle of each of its sides, up to 65 degrees from the
     centre. `strength` 1 makes straight lines straight; less keeps some of the curve, which also stretches
-    the edges less (0.5 is a "stereographic" view, where balls stay round). `focal` is for a 1920-wide
-    image and is scaled to the real width.
+    the edges less (0.5 is a "stereographic" view, where balls stay round). `focal` and `centre` are for
+    the 1920x1080 image and are scaled to the real size. `tilt` (degrees) turns the view up or down, for a
+    camera that hangs tilted towards one end of the table: more makes the top of the picture wider.
     """
     if not 0 < strength <= 1:
         raise ValueError(f"straighten strength must be more than 0 and at most 1, got {strength}")
     width, height = size
-    f = focal * width / LENS_FOCAL_WIDTH
-    cx, cy = (width - 1) / 2, (height - 1) / 2
+    f = focal * width / LENS_SIZE[0]
+    cx, cy = centre[0] * width / LENS_SIZE[0], centre[1] * height / LENS_SIZE[1]
     x, y, w, h = region if region is not None else (0, 0, width, height)
+    cos_t, sin_t = np.cos(np.radians(tilt)), -np.sin(np.radians(tilt))  # + looks towards the bottom end
 
-    def out_offset(dist: float) -> float:  # distance from the centre on one axis, camera -> straightened
-        theta = min(abs(dist) / f, _MAX_ANGLE)  # view angle
-        return float(np.sign(dist) * f * np.tan(strength * theta) / strength)
+    # Directions are (right, down, forward) unit vectors. The camera looks along `forward`; the straightened
+    # view looks along it turned by `tilt` about the right-pointing axis.
+    def to_view(px: float, py: float) -> tuple[float, float]:  # camera pixel -> straightened picture
+        dx, dy = px - cx, py - cy
+        r = np.hypot(dx, dy) or 1.0
+        theta = np.hypot(dx, dy) / f  # the lens puts angle theta at f * theta from the centre
+        vx, vy, vz = np.sin(theta) * dx / r, np.sin(theta) * dy / r, np.cos(theta)
+        vy, vz = vy * cos_t + vz * sin_t, vz * cos_t - vy * sin_t
+        theta = min(np.arccos(np.clip(vz, -1, 1)), _MAX_ANGLE)
+        r = np.hypot(vx, vy) or 1.0
+        out = f * np.tan(strength * theta) / strength
+        return float(out * vx / r), float(out * vy / r)
 
-    left, right = out_offset(x - cx), out_offset(x + w - 1 - cx)
-    top, bottom = out_offset(y - cy), out_offset(y + h - 1 - cy)
+    left, right = to_view(x, cy)[0], to_view(x + w - 1, cy)[0]
+    top, bottom = to_view(cx, y)[1], to_view(cx, y + h - 1)[1]
     xs, ys = np.meshgrid(
         np.arange(round(right - left) + 1, dtype=np.float32) + np.float32(left),
         np.arange(round(bottom - top) + 1, dtype=np.float32) + np.float32(top),
     )
+    # straightened picture -> camera pixel
     r_out = np.hypot(xs, ys)
     theta = np.arctan(r_out * strength / f) / strength
-    scale = np.divide(f * theta, r_out, out=np.ones_like(r_out), where=r_out > 0)
-    return cv2.convertMaps(xs * scale + np.float32(cx), ys * scale + np.float32(cy), cv2.CV_16SC2)
+    sin_th = np.divide(np.sin(theta), r_out, out=np.full_like(r_out, 1 / f), where=r_out > 0)
+    vx, vy, vz = xs * sin_th, ys * sin_th, np.cos(theta)
+    vy, vz = vy * cos_t - vz * sin_t, vz * cos_t + vy * sin_t
+    theta = np.arccos(np.clip(vz, -1, 1))
+    r = np.hypot(vx, vy)
+    scale = np.divide(f * theta, r, out=np.zeros_like(r), where=r > 0)
+    map_x, map_y = (vx * scale + cx).astype(np.float32), (vy * scale + cy).astype(np.float32)
+    return cv2.convertMaps(map_x, map_y, cv2.CV_16SC2)
 
 
 def make_transform(
@@ -81,10 +103,13 @@ def make_transform(
     crop: tuple[int, int, int, int] | None = None,
     straighten: float | None = None,
     focal: float = LENS_FOCAL,
+    tilt: float = 0.0,
+    centre: tuple[float, float] = LENS_CENTRE,
 ) -> Transform:
     """Build a function that crops (in camera-image pixels) and then rotates clockwise by `rotate` degrees.
 
-    With `straighten` (a strength, see `straighten_maps`) the crop is also taken out of the fisheye curve.
+    With `straighten` (a strength, see `straighten_maps`) the crop is also taken out of the fisheye curve,
+    and the view turned by `tilt` degrees.
     """
     if rotate not in _ROTATIONS:
         raise ValueError(f"rotate must be one of {sorted(_ROTATIONS)}, got {rotate}")
@@ -98,7 +123,7 @@ def make_transform(
             size = (frame.shape[1], frame.shape[0])
             if size not in maps:
                 maps.clear()
-                maps[size] = straighten_maps(size, crop, straighten, focal)
+                maps[size] = straighten_maps(size, crop, straighten, focal, tilt, centre)
             frame = cv2.remap(frame, *maps[size], cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
         elif crop is not None:
             x, y, w, h = crop

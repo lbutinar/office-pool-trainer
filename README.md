@@ -99,6 +99,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--shot-move`, `--shot-still`, `--cloth-hue`, `--ball-edge`, ... | How balls are found, when they count as moving and when a shot is over, see [docs/shot-detection.md](docs/shot-detection.md) |
 | `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
 | `--straighten [strength]` | Take the fisheye curve out of the table image, so the cushions are straight (see [docs/camera.md](docs/camera.md)) |
+| `--lens-centre x,y`, `--lens-focal`, `--tilt` | With `--straighten`: the table lens, measured already; see [docs/camera.md](docs/camera.md) |
 | `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
 | `--host`, `--port` | Where the web screen listens (default `127.0.0.1:8000`, this PC only) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |

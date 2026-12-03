@@ -7,12 +7,20 @@ import argparse
 from collections.abc import Callable
 
 from feed import Feed
-from frames import LENS_FOCAL, Frame, Transform, make_transform, parse_crop
+from frames import LENS_CENTRE, LENS_FOCAL, Frame, Transform, make_transform, parse_crop
 from shot_replay import ClipSettings
 from shots import ShotSettings
 from sources import TEST_PATTERN, open_source
 
 FrameWatcher = Callable[[float, Frame], None]
+
+
+def point_arg(text: str) -> tuple[float, float]:
+    try:
+        x, y = (float(p) for p in text.split(","))
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(f"expected x,y in pixels, got {text!r}") from e
+    return x, y
 
 
 def crop_arg(text: str) -> tuple[int, int, int, int]:
@@ -54,6 +62,22 @@ def add_camera_options(p: argparse.ArgumentParser) -> None:
         help=f"table lens, for --straighten: pixels per radian at 1920 wide (default {LENS_FOCAL:g})",
     )
     p.add_argument(
+        "--lens-centre",
+        type=point_arg,
+        default=LENS_CENTRE,
+        metavar="X,Y",
+        help="table lens, for --straighten: where its centre is in the 1920x1080 image"
+        f" (default {LENS_CENTRE[0]:g},{LENS_CENTRE[1]:g})",
+    )
+    p.add_argument(
+        "--tilt",
+        type=float,
+        default=0.0,
+        metavar="DEGREES",
+        help="with --straighten: turn the view for a camera hanging tilted; more widens the top of the"
+        " table, less (negative) the bottom (default 0)",
+    )
+    p.add_argument(
         "--stroke-rotate", type=int, default=0, choices=[0, 90, 180, 270], help="turn the stroke image"
     )
     p.add_argument(
@@ -74,6 +98,8 @@ def check_camera_options(p: argparse.ArgumentParser, args: argparse.Namespace) -
         p.error("--straighten must be more than 0 and at most 1")
     if args.lens_focal <= 0:
         p.error("--lens-focal must be more than 0")
+    if not -30 <= args.tilt <= 30:
+        p.error("--tilt must be -30 to 30 degrees")
 
 
 # (option, ShotSettings field, type, help). The default comes from ShotSettings.
@@ -197,7 +223,9 @@ def make_feeds(
 
     Both keep `history` seconds of frames for shot replays; `on_table_frame` sees every table frame.
     """
-    table_transform = make_transform(args.rotate, args.crop, args.straighten, args.lens_focal)
+    table_transform = make_transform(
+        args.rotate, args.crop, args.straighten, args.lens_focal, args.tilt, args.lens_centre
+    )
     table = make_feed("table", args.camera, args, table_transform, history, on_table_frame)
     stroke = None
     if args.stroke:
