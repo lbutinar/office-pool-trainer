@@ -165,12 +165,16 @@ html, body {
 body.pointer, body.pointer * { cursor: default; }
 body.pointer button:not(:disabled) { cursor: pointer; }
 
-/* Controls bar, bottom centre, over everything (also over "Reconnecting…", so the screen can still be closed). */
+/* Controls bar, top centre over the table picture, so the strip under it (QR code, score) stays in view. Over
+   everything (also over "Reconnecting…", so the screen can still be closed). */
 #controls {
   position: fixed;
-  left: 50%;
-  bottom: 3vh;
-  transform: translateX(-50%);
+  /* Centred with auto margins: left: 50% would cap its width at half the screen and wrap it onto two rows. */
+  left: 0;
+  right: 0;
+  top: 2vh;
+  width: fit-content;
+  margin: 0 auto;
   z-index: 10;
   display: flex;
   flex-wrap: wrap;

@@ -47,7 +47,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ### Changed
 - The web screen follows decision record 0003: the table picture at the top, and under it a strip for the game
-  or the QR code. `/` is now the phone remote; the screen stays at `/screen`.
+  or the QR code. The controls bar moved to the top, so it no longer covers the strip. `/` is now the phone
+  remote; the screen stays at `/screen`.
 - The web screen opens on the live table with shot replays instead of the fixed 10 s delay, which is now key
   `d`. The live corner moved to the top right.
 - The `test` camera hits its ball every 11 s (it rolls, slows down and stops) instead of moving it all the
