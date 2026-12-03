@@ -12,7 +12,7 @@ page, which may hold someone's other tabs, is never touched.
 from __future__ import annotations
 
 import sys
-from pathlib import Path
+from pathlib import PureWindowsPath
 
 TITLE = "Pool trainer"  # the <title> of static/screen.html
 BROWSERS = frozenset({"msedge.exe"})
@@ -20,7 +20,8 @@ BROWSERS = frozenset({"msedge.exe"})
 
 def is_screen_window(title: str, program: str, screen_title: str = TITLE) -> bool:
     """True for the screen's kiosk window: Edge, InPrivate, showing the screen page."""
-    if Path(program).name.lower() not in BROWSERS:
+    # Read it as a Windows path everywhere: on Linux (CI) a backslash isn't a separator.
+    if PureWindowsPath(program).name.lower() not in BROWSERS:
         return False
     return title.startswith(f"{screen_title} - ") and "[InPrivate]" in title
 

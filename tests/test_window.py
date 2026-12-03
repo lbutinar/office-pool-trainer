@@ -7,11 +7,8 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 @pytest.mark.parametrize(
     ("title", "program", "expected"),
     [
-        (
-            "Pool trainer - [InPrivate] - Microsoft\u200b Edge",
-            EDGE,
-            True,
-        ),  # the kiosk window, as Edge titles it
+        # The kiosk window, as Edge titles it
+        ("Pool trainer - [InPrivate] - Microsoft\u200b Edge", EDGE, True),
         ("Pool trainer - [InPrivate] - Microsoft\u200b Edge", r"C:\Tools\notepad.exe", False),
         ("Pool trainer - Profile 1 - Microsoft\u200b Edge", EDGE, False),  # someone's own Edge window
         ("Pool trainer and 2 more pages - [InPrivate] - Microsoft\u200b Edge", EDGE, False),
