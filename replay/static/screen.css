@@ -23,11 +23,18 @@ html, body {
   cursor: none; /* nobody uses a mouse at the table */
 }
 
+/* The controls bar (when shown) is a row above the pictures, and the screen takes what is left. */
+body {
+  display: flex;
+  flex-direction: column;
+}
+
 #screen {
+  flex: 1;
+  min-height: 0;
   display: flex;
   gap: var(--gap);
   width: 100vw;
-  height: 100vh;
 }
 
 .panel {
@@ -38,7 +45,7 @@ html, body {
 }
 
 /* Decision record 0003: with a stroke camera the table gets two thirds of the width, without one all of it.
-   The table picture is 2:1, so at 1920 x 1080 it takes the top 1280 x 640, and the strip gets the 440 below. */
+   A slim strip under the table holds the game; the table picture gets all the height above it. */
 #left {
   flex: 2;
   min-width: 0;
@@ -46,7 +53,7 @@ html, body {
   flex-direction: column;
   gap: var(--gap);
 }
-#main { flex: none; height: 59.3vh; }
+#main { flex: 1; min-height: 0; }
 #side { flex: 1; }
 #side[hidden] { display: none; }
 
@@ -165,16 +172,13 @@ html, body {
 body.pointer, body.pointer * { cursor: default; }
 body.pointer button:not(:disabled) { cursor: pointer; }
 
-/* Controls bar, top centre over the table picture, so the strip under it (QR code, score) stays in view. Over
-   everything (also over "Reconnecting…", so the screen can still be closed). */
+/* Controls bar: a row above the pictures while it shows, so it covers neither the table nor the strip. It
+   pushes the screen down for those few seconds. Over "Reconnecting…" too, so the screen can still be closed. */
 #controls {
-  position: fixed;
-  /* Centred with auto margins: left: 50% would cap its width at half the screen and wrap it onto two rows. */
-  left: 0;
-  right: 0;
-  top: 2vh;
+  position: relative;
+  flex: none;
   width: fit-content;
-  margin: 0 auto;
+  margin: 1vh auto;
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
@@ -229,80 +233,84 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 
 #controls .note:empty { display: none; }
 
-/* --- The strip under the table: what the table is doing (decision record 0003, points 1, 3 and 4). */
+/* --- The strip under the table: what the table is doing (decision record 0003, points 1, 3 and 4). One slim
+   row, so the table picture stays as big as possible: the players and the game, and a QR code for the remote. */
 #strip {
-  flex: 1;
-  min-height: 0;
+  flex: none;
+  height: 16vh;
   display: grid;
-  padding: 2.2vh 2.6vh;
+  padding: 1.4vh 2vh;
   background: var(--panel);
   color: var(--text-strong);
   overflow: hidden;
 }
 
-#strip .muted { color: var(--muted); }
-#strip .live { color: var(--live); }
+#strip > * { min-height: 0; }
 #strip p { margin: 0; }
-#strip .qr { display: block; background: #fff; border-radius: 0.6vh; aspect-ratio: 1; }
+#strip .qr { display: block; height: 100%; background: #fff; border-radius: 0.5vh; aspect-ratio: 1; }
 
-/* Table's free: a big QR code to open the remote, and the last result. */
+/* Table's free: the QR code to open the remote, and the last result. */
 #strip .free {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 4vh;
+  gap: 3vh;
   align-items: center;
 }
-#strip .free .qr { height: 30vh; }
-#strip .big { font-size: 7vh; font-weight: 700; line-height: 1.05; }
-#strip .sub { margin-top: 1vh; font-size: 2.8vh; color: var(--muted); }
-#strip .url { margin-top: 0.6vh; font-size: 2.2vh; color: var(--muted); font-variant-numeric: tabular-nums; }
-#strip .last { margin-top: 3vh; font-size: 2.6vh; color: var(--muted); }
-#strip .last b { color: var(--text-strong); font-weight: 600; }
+#strip .free .qr { height: 13.2vh; }
+#strip .big { font-size: 5.2vh; font-weight: 700; line-height: 1.05; }
+#strip .sub { margin-top: 0.6vh; font-size: 2.3vh; color: var(--muted); }
+#strip .sub b { color: var(--text-strong); font-weight: 600; }
 
-/* Setting up and playing: players left and right, the game in the middle, a line along the bottom. */
+/* Setting up and playing: players left and right, the game in the middle, the QR code at the end. */
 #strip .game {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 1.6vh 2.4vh;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  gap: 2vh;
+  align-items: stretch;
 }
 #strip .player {
   display: grid;
-  align-content: start;
-  gap: 1vh;
-  padding: 1.8vh 2.2vh;
+  align-content: center;
+  gap: 0.4vh;
+  padding: 0 2vh;
   background: var(--raise);
-  border-left: 0.7vh solid transparent;
+  border-left: 0.6vh solid transparent;
   min-width: 0;
 }
-#strip .player.right { text-align: right; border-left: 0; border-right: 0.7vh solid transparent; }
-#strip .player .name { font-size: 6vh; font-weight: 700; line-height: 1.05; overflow-wrap: anywhere; }
-#strip .player .meta { font-size: 2.4vh; color: var(--muted); }
-#strip .player.empty .name { color: var(--muted); font-weight: 600; }
-#strip .middle { display: grid; justify-items: center; align-content: start; gap: 0.8vh; padding-top: 1vh; }
-#strip .middle .kind { font-size: 2.3vh; font-weight: 600; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
-#strip .middle .tally { font-size: 8vh; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-#strip .middle .clock { font-size: 2.6vh; color: var(--muted); font-variant-numeric: tabular-nums; }
-#strip .foot {
-  grid-column: 1 / -1;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 2vh;
-  padding-top: 1.2vh;
-  border-top: 0.2vh solid #222;
-  font-size: 2.3vh;
-  color: var(--muted);
+#strip .player.right { text-align: right; border-left: 0; border-right: 0.6vh solid transparent; }
+#strip .player .name {
+  font-size: 5.4vh;
+  font-weight: 700;
+  line-height: 1.05;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-#strip .foot .qr { height: 7vh; }
-#strip .foot span { display: inline-flex; align-items: center; gap: 1.4vh; }
-#strip .chips { display: flex; flex-wrap: wrap; gap: 1vh; }
-#strip .chips span { padding: 0.5vh 1.4vh; border-radius: 99vh; background: var(--raise); font-size: 2.4vh; }
-#strip .chips span.picked { background: var(--text-strong); color: #000; font-weight: 600; }
+#strip .player .meta { font-size: 2.1vh; color: var(--muted); }
+#strip .player.empty .name { color: var(--muted); font-weight: 600; }
+#strip .middle { display: grid; justify-items: center; align-content: center; gap: 0.3vh; min-width: 22vh; }
+#strip .middle .kind { font-size: 1.9vh; font-weight: 600; letter-spacing: 0.14em; color: var(--muted); text-transform: uppercase; }
+#strip .middle .tally { font-size: 6.4vh; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+#strip .middle .clock { font-size: 2.1vh; color: var(--muted); font-variant-numeric: tabular-nums; }
+#strip .remote { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: 0.4vh; }
+#strip .remote p { font-size: 1.6vh; color: var(--muted); }
 
 /* Game over, for about 20 seconds. */
-#strip .over { display: grid; align-content: center; gap: 1.6vh; }
-#strip .over .k { font-size: 2.4vh; font-weight: 700; letter-spacing: 0.16em; color: var(--live); text-transform: uppercase; }
-#strip .over .who { font-size: 10vh; font-weight: 700; line-height: 1; }
-#strip .over .vs { font-size: 3.4vh; color: var(--muted); }
+#strip .over {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.4vh 4vh;
+  align-content: center;
+  align-items: baseline;
+}
+#strip .over .k {
+  grid-column: 1 / -1;
+  font-size: 2vh;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--live);
+  text-transform: uppercase;
+}
+#strip .over .who { font-size: 8vh; font-weight: 700; line-height: 1; white-space: nowrap; }
+#strip .over .vs { font-size: 3vh; color: var(--muted); }
 #strip .over .vs b { color: var(--text-strong); }

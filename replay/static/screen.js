@@ -122,7 +122,7 @@ function remoteNote(status) {
 function playerBox(name, meta, right = false) {
   const box = el("div", { className: `player${right ? " right" : ""}${name ? "" : " empty"}` });
   box.append(el("p", { className: "name", textContent: name || "…" }));
-  if (meta) box.append(el("p", { className: "meta", textContent: meta }));
+  box.append(el("p", { className: "meta", textContent: meta || " " }));
   return box;
 }
 
@@ -136,23 +136,14 @@ function middle(kind, tally, clockText) {
   );
 }
 
-function foot(left, status) {
-  return el(
-    "div",
-    { className: "foot" },
-    el("span", { textContent: left }),
-    el("span", {}, remoteNote(status) || "Remote", qr()),
-  );
+// A small QR code at the end of the strip during a game, so others can join in on their phones.
+function remoteBox() {
+  return el("div", { className: "remote" }, qr(), el("p", { textContent: "Remote" }));
 }
 
 function freeStrip(t, status) {
-  const text = el(
-    "div",
-    {},
-    el("p", { className: "big", textContent: "Table's free" }),
-    el("p", { className: "sub", textContent: "Scan to start a game" }),
-    el("p", { className: "url", textContent: remoteNote(status) || status.remote_url }),
-  );
+  const sub = el("p", { className: "sub", textContent: `Scan to start a game · ${remoteNote(status) || status.remote_url}` });
+  const text = el("div", {}, el("p", { className: "big", textContent: "Table's free" }), sub);
   const last = t.last;
   if (last) {
     const [a, b] = last.players;
@@ -161,45 +152,33 @@ function freeStrip(t, status) {
       ? `${winner.name} beat ${winner.id === a.id ? b.name : a.name}`
       : `${a.name} vs ${b.name}, no result`;
     text.append(
-      el("p", { className: "last" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
+      el("p", { className: "sub" }, "Last game ", el("b", { textContent: result }), ` · ${last.kind} · ${minutes(last.duration)}`),
     );
   }
   return el("div", { className: "free" }, qr(), text);
 }
 
-function setupStrip(t, status) {
+function setupStrip(t) {
   const s = t.setup;
   const name = (id) => (t.players.find((p) => p.id === id) || {}).name;
   const meta = (id) => (id !== undefined && id === s.breaker ? "breaks" : null);
-  const chips = el("div", { className: "chips" });
-  for (const p of t.players) {
-    chips.append(el("span", { className: s.picked.includes(p.id) ? "picked" : "", textContent: p.name }));
-  }
-  const game = el(
+  return el(
     "div",
     { className: "game" },
     playerBox(name(s.picked[0]), meta(s.picked[0])),
     middle(`New game · ${s.kind}`, null, "Choose on the remote"),
     playerBox(name(s.picked[1]), meta(s.picked[1]), true),
+    remoteBox(),
   );
-  game.append(el("div", { className: "foot" }, t.players.length ? chips : el("span", { textContent: "Add players on the remote" }), el("span", {}, remoteNote(status) || "Remote", qr())));
-  return game;
 }
 
-function playingStrip(t, status) {
+function playingStrip(t) {
   const g = t.game;
   const [a, b] = g.players;
   const meta = (p) => (p.id === g.breaker ? "broke" : null);
   const clock = middle(`${g.kind} · today`, `${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed));
   clock.querySelector(".clock").dataset.clock = "game";
-  return el(
-    "div",
-    { className: "game" },
-    playerBox(a.name, meta(a)),
-    clock,
-    playerBox(b.name, meta(b), true),
-    foot("Replay last shot, Skip and End game are on the remote", status),
-  );
+  return el("div", { className: "game" }, playerBox(a.name, meta(a)), clock, playerBox(b.name, meta(b), true), remoteBox());
 }
 
 function overStrip(t) {
@@ -233,8 +212,8 @@ function renderStrip(status) {
   if (key !== stripKey) {
     stripKey = key;
     let content;
-    if (t.state === "setup") content = setupStrip(t, status);
-    else if (t.state === "playing") content = playingStrip(t, status);
+    if (t.state === "setup") content = setupStrip(t);
+    else if (t.state === "playing") content = playingStrip(t);
     else if (t.game_over && t.last) content = overStrip(t);
     else content = freeStrip(t, status);
     strip.replaceChildren(content);

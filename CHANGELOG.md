@@ -46,9 +46,10 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
-- The web screen follows decision record 0003: the table picture at the top, and under it a strip for the game
-  or the QR code. The controls bar moved to the top, so it no longer covers the strip. `/` is now the phone
-  remote; the screen stays at `/screen`.
+- The web screen follows decision record 0003, made bigger after trying it at the table: the table picture
+  takes all the height above a slim strip for the game or the QR code (about 1660 x 900 instead of 1170 x 640
+  on a 1920 x 1080 screen). The controls bar is a row above the pictures while it shows, so it covers neither
+  the table nor the strip. `/` is now the phone remote; the screen stays at `/screen`.
 - The web screen opens on the live table with shot replays instead of the fixed 10 s delay, which is now key
   `d`. The live corner moved to the top right.
 - The `test` camera hits its ball every 11 s (it rolls, slows down and stops) instead of moving it all the
