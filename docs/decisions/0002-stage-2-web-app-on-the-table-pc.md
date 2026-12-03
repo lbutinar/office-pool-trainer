@@ -90,11 +90,11 @@ Constraints:
    same seconds, then returns to live. The clip runs from 1 s before the motion started to the moment the balls
    stopped, at most 10 s. Motion is measured on a small, blurred, grey copy of the cropped table picture (the
    share of pixels that changed since the previous frame), so it costs little CPU. Timings, thresholds and the
-   replay speed are settings; slow motion is decided after trying it at the table. *Replay last shot* and
+   replay speed are settings; slow motion can come later if we want it. *Replay last shot* and
    *Skip* on the remote cover detection mistakes. The fixed-delay replay from stage 1 remains as an option.
 7. **Leaderboard:** games played, games won and win rate, **ball difference** (balls a player potted minus
-   balls their opponents potted, added up over their games; points in snooker), and fouls per game. Until we
-   choose a period (see the open questions), it counts all games.
+   balls their opponents potted, added up over their games; points in snooker), and fouls per game. It covers
+   all time; weekly or monthly views can come later if people want them.
 8. **Storage:** SQLite through Python's built-in `sqlite3`, no ORM. The database file lives in
    `C:\apps\office-pool-trainer\data\`, outside the folder a deploy replaces. Changes to the database layout are
    numbered SQL scripts that the app applies at start-up. The database runs in WAL mode, so the screen can read
@@ -196,15 +196,11 @@ run 3.12). Which drills come first is decided at that point.
 - *Start game*, choose players, then the screen shows the live table, and every detected shot is replayed
   automatically.
 - Games keep a score, with ball difference and foul counts, not only the winner.
-- Replays run at normal speed for now; slow motion is decided when we test at the table.
+- Replays run at normal speed. Slow motion can come later if we want it.
+- The leaderboard covers all time. Other periods can come later.
 - When nobody is playing, the screen shows the live table.
 - Drills move to a later phase.
 - Commands from several phones are safe to retry and are refused when sent from an out-of-date view, with
   tests for each case (point 4).
 - Backups are consistent snapshots made with `sqlite3.Connection.backup()`, checked, and covered by a restore
   test (point 8).
-
-## Open questions for the team
-- The leaderboard period (all time, weekly, monthly, and which day a week starts): decided once the app is in
-  use. Until then it counts all games.
-- Replay speed, after testing at the table.
