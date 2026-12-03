@@ -91,3 +91,16 @@ def test_feed_logs_the_real_frame_rate_once(caplog):
             feed.add_frame(solid(1))
     reports = [r.getMessage() for r in caplog.records if "fps" in r.getMessage()]
     assert reports == ["table: 32x24 at 10.0 fps"]
+
+
+def test_feed_hands_out_buffered_items_without_decoding():
+    clock = Clock()
+    feed = Feed("t", lambda: None, delay=1.0, jpeg_quality=80, clock=clock)
+    assert feed.live_item() is None and feed.delayed_item(0) is None
+    feed.add_frame(solid(10))
+    first = feed.live_item()
+    assert isinstance(first, bytes) and feed.live_item() is first  # same object until a new frame
+    clock.now = 1.5
+    feed.add_frame(solid(20))
+    assert feed.delayed_item(clock.now) is first
+    assert feed.live_item() is not first

@@ -80,6 +80,19 @@ class Feed:
             self._cache = (item, decode(item))
         return self._cache[1]
 
+    def live_item(self) -> Frame | bytes | None:
+        """The newest frame as stored in the buffer (JPEG bytes unless `jpeg_quality` is 0), or None while
+        the source is not delivering. The same object comes back until a new frame arrives."""
+        if self._live is None:
+            return None
+        with self._lock:
+            return self._buffer.newest()
+
+    def delayed_item(self, now: float) -> Frame | bytes | None:
+        """Like `delayed`, but the frame as stored in the buffer, without decoding it."""
+        with self._lock:
+            return self._buffer.delayed(now)
+
     def buffered_seconds(self, now: float) -> float:
         with self._lock:
             return self._buffer.buffered_seconds(now)

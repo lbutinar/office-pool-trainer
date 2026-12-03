@@ -8,9 +8,11 @@
     app\      mirror of the repo (replaced on every deploy)
     .venv\    Python environment
     config\   local settings; never touched by a deploy
+    logs\     the web app's log (web.log)
+    edge-profile\  the screen browser's own Edge profile
     deployed-version.txt   commit that is currently deployed
-  If the scheduled task (see install-app-task.ps1) exists, it is restarted, so the replay window
-  comes back in the logged-in user's session.
+  If the scheduled task (see install-app-task.ps1) exists, it is restarted, so the app comes back in
+  the logged-in user's session. The Edge screen task is left alone: its page reconnects by itself.
 
 .PARAMETER AppDir
   Where the app lives on this PC.
@@ -50,8 +52,8 @@ if (-not (Test-Path $python)) {
 }
 & $python -m pip install --disable-pip-version-check -q -r (Join-Path $repo 'requirements.txt')
 Assert-LastExit 'pip install'
-& $python -c 'import cv2'
-Assert-LastExit 'import check (cv2)'
+& $python -c 'import cv2, fastapi, uvicorn'
+Assert-LastExit 'import check (cv2, fastapi, uvicorn)'
 
 # 3. Swap the files and start the app again.
 # robocopy: exit codes 0-7 mean success, 8 and above mean failure.
