@@ -81,8 +81,9 @@ python replay/web.py --camera test
 replay starts. You can also pass a video file (`--camera clip.mp4`); it plays in real time and loops, as if a
 camera were filming it.
 
-Shot detection will need tuning on the real table (an arm over the cloth also counts as motion). How it works,
-its options and how to tune them on a clip: [docs/shot-detection.md](docs/shot-detection.md).
+Shots are found by finding the balls on the cloth and watching whether they move, so people walking around
+the table or swinging their cue don't count. How it works, its options and how to tune them on a clip:
+[docs/shot-detection.md](docs/shot-detection.md).
 
 `replay/replay.py` is the first version of the same screen, drawn in its own window instead of a browser. It
 takes the same camera options plus `--fullscreen` and `--screen 1920x1080`, and stays until the web screen has
@@ -95,7 +96,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--camera` | Table camera: device index (`0`), stream URL, video file or `test` |
 | `--stroke` | Second camera for the stroke, shown on the right, for example a phone running an IP camera app (`http://<phone>:8080/video`) |
 | `--delay` | Seconds of delay for the fixed delay view, key `d` (default 10) |
-| `--shot-motion`, `--shot-still`, ... | When the table counts as moving and when a shot is over, see [docs/shot-detection.md](docs/shot-detection.md) |
+| `--shot-move`, `--shot-still`, `--cloth-hue`, `--ball-edge`, ... | How balls are found, when they count as moving and when a shot is over, see [docs/shot-detection.md](docs/shot-detection.md) |
 | `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
 | `--stroke-rotate` | Turn the stroke image, for a phone filming upright |
 | `--host`, `--port` | Where the web screen listens (default `127.0.0.1:8000`, this PC only) |

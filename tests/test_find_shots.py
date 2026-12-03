@@ -32,15 +32,16 @@ def clip(tmp_path):
 
 
 def test_finds_the_shots_in_a_clip(clip):
-    shots, motion = find_shots(read_frames(clip, make_transform()), 15, ShotSettings())
+    shots, counts = find_shots(read_frames(clip, make_transform()), 15, ShotSettings())
     assert [round(shot.start) for _, shot in shots] == [2, 10]
-    text = report(shots, motion, ClipSettings(), 0.05)
-    assert text.startswith("shot 1: motion 2.1-") and "shot 2: motion 10.1-" in text  # first frame moved
-    assert "median 0.000" in text
+    text = report(shots, counts, ClipSettings(), 15, moves=True)
+    assert text.startswith("shot 1: balls moved 2.1-") and "shot 2: balls moved 10.1-" in text
+    assert "  2 s: up to 1 balls moving, in 14 frames" in text  # the first frame of the second has none yet
+    assert text.endswith("balls found per frame: median 1, fewest 1, most 1")
 
 
 def test_report_without_shots():
-    assert report([], [], ClipSettings(), 0.05) == "no shots found"
+    assert report([], [], ClipSettings()) == "no shots found"
 
 
 def test_args():

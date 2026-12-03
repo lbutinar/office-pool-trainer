@@ -1,10 +1,10 @@
 """Automatic replay of every shot: turns detected shots into clips and keeps time while one plays.
 
 The table feed calls `on_frame` for every frame (on its reader thread). When the detector reports the end of
-a shot, its clip starts playing at once, at normal speed: from `before` seconds before the motion started to
-`after` seconds after it stopped, at most `longest` seconds (the end is kept if it has to be shortened). The
-web app asks `frame_time` which moment of the buffered camera pictures to show, so the table and stroke
-pictures stay in step, and `status` tells the screen what is playing.
+a shot, its clip starts playing at once, at normal speed: from `before` seconds before the first ball moved
+to `after` seconds after the last one stopped, at most `longest` seconds (the end is kept if it has to be
+shortened). The web app asks `frame_time` which moment of the buffered camera pictures to show, so the table
+and stroke pictures stay in step, and `status` tells the screen what is playing.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ log = logging.getLogger(__name__)
 class ClipSettings:
     """Which part of a shot is replayed. Command-line options in `options.py`."""
 
-    before: float = 1.0  # seconds shown before the motion started
-    after: float = 0.5  # seconds shown after the motion stopped
+    before: float = 1.0  # seconds shown before the first ball moved
+    after: float = 0.5  # seconds shown after the last ball stopped
     longest: float = 10.0  # the longest clip, in seconds
 
 
@@ -91,7 +91,9 @@ class ShotReplay:
             clip = clip_for(shot, self._shots, self.clip_settings)
             self._last = clip
             self._playback = Playback(clip, now)
-        log.info("shot %d: %.1f s of motion, replaying %.1f s", clip.number, shot.duration, clip.duration)
+        log.info(
+            "shot %d: balls moved for %.1f s, replaying %.1f s", clip.number, shot.duration, clip.duration
+        )
         return clip
 
     def replay_last(self) -> bool:
@@ -116,7 +118,8 @@ class ShotReplay:
         return None if playback is None else playback.clip.start + playback.position(now)
 
     def status(self, now: float) -> dict:
-        """What the screen needs: the shots so far, the live motion (for tuning) and the replay playing."""
+        """What the screen needs: the shots so far, the replay playing, and for tuning the balls found and
+        moving right now."""
         playback = self._playback
         replay = None
         if playback is not None and playback.playing(now):
@@ -128,6 +131,7 @@ class ShotReplay:
         return {
             "shots": self._shots,
             "moving": self.detector.moving,
-            "motion": round(self.detector.motion, 3),
+            "balls": self.detector.balls,
+            "moving_balls": self.detector.moving_balls,
             "replay": replay,
         }

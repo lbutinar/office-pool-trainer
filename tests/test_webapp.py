@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from frames import as_jpeg, decode
+from options import shot_settings
 from shot_replay import ShotReplay
 from shots import Shot
 from web import parse_args
@@ -94,7 +95,7 @@ def test_status_reports_each_feed(feeds):
     with TestClient(create_app(table, stroke)) as client:
         status = client.get("/api/status").json()
     assert status["delay"] == 5.0 and status["started"]
-    assert status["shots"] == {"shots": 0, "moving": False, "motion": 0.0, "replay": None}
+    assert status["shots"] == {"shots": 0, "moving": False, "balls": 0, "moving_balls": 0, "replay": None}
     expected = {"connected": True, "buffered": 2.0, "replay_ready": False, "error": None}
     assert status["feeds"]["table"] == expected
     assert status["feeds"]["stroke"]["connected"] is False
@@ -176,17 +177,22 @@ def test_unknown_paths_are_not_found(feeds, path):
 def test_web_args():
     args = parse_args(["--camera", "test", "--port", "8001"])
     assert (args.host, args.port, args.log_file, args.delay) == ("127.0.0.1", 8001, None, 10)
-    assert (args.shot_motion, args.shot_still, args.replay_longest, args.history) == (0.05, 1.5, 10, 20)
-    args = parse_args(["--shot-motion", "0.2", "--shot-still", "2", "--replay-before", "0"])
-    assert (args.shot_motion, args.shot_still, args.replay_before) == (0.2, 2.0, 0.0)
+    assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 10, 20)
+    args = parse_args(["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0"])
+    assert (args.shot_move, args.cloth_hue, args.ball_edge, args.replay_before) == (0.3, 8, 0.0, 0.0)
+    shot, clip = shot_settings(args)
+    assert (shot.move, shot.cloth_hue, shot.edge, clip.before) == (0.3, 8, 0.0, 0.0)
 
 
 @pytest.mark.parametrize(
     "argv",
     [
         ["--port", "0"],
-        ["--shot-motion", "0"],
-        ["--shot-pixel", "300"],
+        ["--shot-move", "0"],
+        ["--cloth-hue", "100"],
+        ["--cloth-shadow", "2"],
+        ["--ball-min", "0.05", "--ball-max", "0.02"],
+        ["--ball-edge", "0.6"],
         ["--shot-still", "0"],
         ["--shot-width", "8"],
         ["--replay-after", "-1"],

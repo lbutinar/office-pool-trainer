@@ -1,14 +1,21 @@
-"""Shot detection on the table camera: motion on the cloth, then the table still again.
+"""Shot detection on the table camera: a ball starts moving, then every ball is still again.
 
-The motion is measured on a small, blurred, grey copy of the table picture: the share of pixels that changed
-compared with the picture from a moment earlier (`gap`). Comparing with a picture a fifth of a second old
-rather than the previous frame still sees a ball that is only creeping. This costs about a millisecond per
-frame, so it runs on every frame of the table camera (decision record 0002, point 6).
+Only the balls count. People walking round the table, a cue being lined up, an arm over the cloth or its
+shadow are not balls, so they never start or extend a shot. On every frame:
 
-A shot starts with the first frame that has motion and ends once the table has been still for `still`
-seconds. Motion that is too short (a flicker, a hand passing the edge) or too long (racking, someone leaning
-on the table) is not a shot. All thresholds are settings, to be tuned on clips filmed at the table (see
-`find_shots.py`).
+1. Find the cloth by its colour: the typical colour of the middle of the picture, allowing for shadows.
+2. Find the balls: blobs that are completely surrounded by cloth, ball-sized for this table, round, and
+   not on the cushions. Pockets and rails touch the cloth's edge, specks of light on the cushions are too
+   close to it, and an arm or a cue reaching in is too big or too thin.
+3. Match every ball with the nearest ball a frame ago and `gap` seconds ago (only when each is the other's
+   nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
+   it is `move` ball widths or more from its match. Comparing with a moment ago as well as the last frame
+   also sees a ball that is only creeping.
+
+A shot starts with the first frame in which a ball moved and ends once no ball has moved for `still`
+seconds. Ball movement that is too short (a nudge) or too long (racking) is not a shot. All thresholds are
+settings, tuned on clips filmed at the table with `find_shots.py`. This runs on a small copy of the picture
+and costs a few milliseconds per frame.
 """
 
 from __future__ import annotations
@@ -21,24 +28,33 @@ import numpy as np
 from frames import Frame
 
 MAX_FRAME_GAP = 1.0  # seconds without frames (a camera reconnecting) that start detection afresh
+MAX_JUMP = (
+    2.0  # ball widths: a ball further than this from where it was is not the same ball (3 m/s at 30 fps)
+)
 
 
 @dataclass(frozen=True)
 class ShotSettings:
-    """When motion counts, and when it makes a shot. Command-line options in `options.py`."""
+    """When balls count as moving, and when that makes a shot. Command-line options in `options.py`."""
 
-    motion: float = 0.05  # percent of the picture that must change for the table to count as moving
-    pixel: int = 20  # how much a pixel's grey level (0-255) must change to count as changed
-    still: float = 1.5  # seconds without motion that end a shot
-    shortest: float = 0.3  # seconds: shorter motion is not a shot
-    longest: float = 20.0  # seconds: longer motion is not a shot (racking, someone leaning on the table)
-    width: int = 320  # width of the small picture motion is measured on, in pixels
-    gap: float = 0.2  # seconds between the two pictures that are compared
+    still: float = 1.5  # seconds without a ball moving that end a shot
+    shortest: float = 0.5  # seconds (with `gap` included): shorter ball movement is not a shot (a nudge)
+    longest: float = 20.0  # seconds: longer ball movement is not a shot (racking)
+    width: int = 520  # width of the small picture the balls are found on, in pixels
+    gap: float = 0.3  # seconds back to the second picture a ball is compared with
+    move: float = 0.15  # how far a ball must move to count, in ball widths
+    cloth_hue: int = 5  # how far a colour's hue (0-179) may be from the cloth's to count as cloth
+    cloth_shadow: float = 0.35  # how dark the cloth may get in a shadow, as a share of its brightness
+    cloth_saturation: float = 0.4  # how grey the cloth may get, as a share of its colour strength
+    ball_min: float = 0.015  # the smallest ball, as a share of the cloth's width
+    ball_max: float = 0.045  # the largest ball, as a share of the cloth's width
+    roundness: float = 0.6  # the least share of its bounding box a ball fills (a circle fills 0.79)
+    edge: float = 0.02  # how far a ball's centre must be from the cloth's edge, as a share of its width
 
 
 @dataclass(frozen=True)
 class Shot:
-    """One shot: when the motion started and when it stopped (seconds on the feed's clock)."""
+    """One shot: when the first ball started moving and when the last one stopped (feed clock seconds)."""
 
     start: float
     end: float
@@ -48,43 +64,123 @@ class Shot:
         return self.end - self.start
 
 
-def small_grey(frame: Frame, width: int) -> np.ndarray:
-    """The picture as a small, blurred, grey image, so camera noise and JPEG blocks don't count as motion."""
-    grey = frame if frame.ndim == 2 else cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    h, w = grey.shape
-    if w > width:
-        grey = cv2.resize(grey, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
-    return cv2.GaussianBlur(grey, (5, 5), 0)
+@dataclass(frozen=True)
+class Balls:
+    """The balls found in one picture: their centres (pixels in the small picture) and their usual width."""
+
+    centres: np.ndarray  # shape (n, 2)
+    width: float  # median ball width in pixels, 0 when no ball was found
+
+    def __len__(self) -> int:
+        return len(self.centres)
 
 
-def changed_share(a: np.ndarray, b: np.ndarray, pixel: int) -> float:
-    """Percent of pixels whose grey level differs by more than `pixel` between two small pictures."""
-    return 100.0 * np.count_nonzero(cv2.absdiff(a, b) > pixel) / a.size
+NO_BALLS = Balls(np.zeros((0, 2)), 0.0)
 
 
-class MotionMeter:
-    """Measures how much of the picture moved, frame by frame."""
+def shrink(frame: Frame, width: int) -> Frame:
+    h, w = frame.shape[:2]
+    if w <= width:
+        return frame
+    return cv2.resize(frame, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
+
+
+def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
+    """Pixels that look like the cloth: the hue of the middle of the picture, maybe in shadow."""
+    h, w = hsv.shape[:2]
+    middle = hsv[h // 4 : 3 * h // 4 : 2, w // 4 : 3 * w // 4 : 2].reshape(-1, 3)
+    hue, sat, val = np.median(middle, axis=0)
+    diff = np.abs(hsv[..., 0].astype(np.int16) - int(hue))
+    diff = np.minimum(diff, 180 - diff)  # hue goes round: 179 is next to 0
+    cloth = (
+        (diff <= s.cloth_hue)
+        & (hsv[..., 1] >= sat * s.cloth_saturation)
+        & (hsv[..., 2] >= val * s.cloth_shadow)
+    )
+    return cloth.astype(np.uint8) * 255
+
+
+def find_balls(frame: Frame, s: ShotSettings) -> Balls:
+    """The balls on the cloth in one camera picture."""
+    hsv = cv2.cvtColor(shrink(frame, s.width), cv2.COLOR_BGR2HSV)
+    cloth = cloth_mask(hsv, s)
+    contours, _ = cv2.findContours(cloth, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return NO_BALLS
+    table = max(contours, key=cv2.contourArea)
+    cloth_width = cv2.boundingRect(table)[2]
+    inside = np.zeros_like(cloth)
+    cv2.drawContours(inside, [table], -1, 255, -1)
+    # Holes in the cloth: whatever lies on it and is surrounded by it. Closing first fills in balls whose
+    # colour is partly close to the cloth's (a blue ball on blue cloth).
+    holes = cv2.bitwise_and(inside, cv2.bitwise_not(cloth))
+    kernel = np.ones((3, 3), np.uint8)
+    holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
+    from_edge = cv2.distanceTransform(inside, cv2.DIST_L2, 3)
+    count, _, stats, centroids = cv2.connectedComponentsWithStats(holes)
+    smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
+    centres, widths = [], []
+    for i in range(1, count):
+        _, _, bw, bh, area = stats[i]
+        width = float(np.sqrt(4 * area / np.pi))  # of a circle with the same area
+        if (
+            smallest <= width <= largest
+            and max(bw, bh) <= 1.5 * min(bw, bh)
+            and area >= s.roundness * bw * bh
+            and from_edge[round(centroids[i][1]), round(centroids[i][0])] >= s.edge * cloth_width
+        ):
+            centres.append(centroids[i])
+            widths.append(width)
+    if not centres:
+        return NO_BALLS
+    return Balls(np.array(centres), float(np.median(widths)))
+
+
+def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
+    """Indexes of the balls in `now` that moved since `before`: matched with their nearest ball (each the
+    other's nearest, at most MAX_JUMP ball widths away) and at least `move` ball widths from it."""
+    if not len(now) or not len(before):
+        return set()
+    width = now.width
+    dist = np.linalg.norm(now.centres[:, None, :] - before.centres[None, :, :], axis=2)
+    nearest_before = dist.argmin(axis=1)
+    nearest_now = dist.argmin(axis=0)
+    moved = set()
+    for i, j in enumerate(nearest_before):
+        d = dist[i, j]
+        if nearest_now[j] == i and move * width <= d <= MAX_JUMP * width:
+            moved.add(i)
+    return moved
+
+
+class BallTracker:
+    """Finds the balls in each frame and counts the ones that moved."""
 
     def __init__(self, settings: ShotSettings):
         self.settings = settings
-        self._recent: collections.deque[tuple[float, np.ndarray]] = collections.deque()
+        self._recent: collections.deque[tuple[float, Balls]] = collections.deque()
 
     def reset(self) -> None:
         self._recent.clear()
 
-    def measure(self, t: float, frame: Frame) -> float | None:
-        """Percent of the picture that changed in the last `gap` seconds; None until there is an older picture
-        to compare with (at the start, and after a gap in the frames)."""
-        small = small_grey(frame, self.settings.width)
+    def measure(self, t: float, frame: Frame) -> tuple[Balls, int | None]:
+        """The balls in `frame` and how many of them moved; None until there is an older picture to compare
+        with (at the start, and after a gap in the frames)."""
+        balls = find_balls(frame, self.settings)
         recent = self._recent
-        if recent and (t - recent[-1][0] > MAX_FRAME_GAP or recent[-1][1].shape != small.shape):
-            recent.clear()  # the camera was away or changed size: older pictures don't compare
+        if recent and t - recent[-1][0] > MAX_FRAME_GAP:
+            recent.clear()  # the camera was away: older pictures don't compare
+        gap = self.settings.gap
         # Keep only the newest picture that is at least `gap` old, and everything after it.
-        while len(recent) > 1 and recent[1][0] <= t - self.settings.gap:
+        while len(recent) > 1 and recent[1][0] <= t - gap:
             recent.popleft()
-        reference = recent[0][1] if recent and recent[0][0] <= t - self.settings.gap else None
-        recent.append((t, small))
-        return None if reference is None else changed_share(reference, small, self.settings.pixel)
+        moved = None
+        if recent:
+            moved = moved_balls(balls, recent[-1][1], self.settings.move)  # since the last frame
+            if recent[0][0] <= t - gap:
+                moved |= moved_balls(balls, recent[0][1], self.settings.move)  # since `gap` ago
+        recent.append((t, balls))
+        return balls, None if moved is None else len(moved)
 
 
 class ShotDetector:
@@ -92,25 +188,27 @@ class ShotDetector:
 
     def __init__(self, settings: ShotSettings | None = None):
         self.settings = settings or ShotSettings()
-        self._meter = MotionMeter(self.settings)
-        self._start: float | None = None  # first frame with motion of the shot under way
-        self._last_motion = 0.0  # last frame with motion of the shot under way
-        self.motion = 0.0  # the last measurement, in percent, for tuning (shown in /api/status)
+        self._tracker = BallTracker(self.settings)
+        self._start: float | None = None  # first frame with a moving ball of the shot under way
+        self._last_motion = 0.0  # last frame with a moving ball of the shot under way
+        self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
+        self.moving_balls = 0  # balls that moved in the last frame, for tuning
 
     @property
     def moving(self) -> bool:
-        """Whether a shot (or other motion) is under way."""
+        """Whether a shot (or other ball movement) is under way."""
         return self._start is not None
 
     def update(self, t: float, frame: Frame) -> Shot | None:
-        measured = self._meter.measure(t, frame)
-        if measured is None:  # nothing to compare with: start afresh
+        balls, moved = self._tracker.measure(t, frame)
+        self.balls = len(balls)
+        if moved is None:  # nothing to compare with: start afresh
             self._start = None
-            self.motion = 0.0
+            self.moving_balls = 0
             return None
-        self.motion = measured
+        self.moving_balls = moved
         s = self.settings
-        if measured >= s.motion:
+        if moved:
             if self._start is None:
                 self._start = t
             self._last_motion = t

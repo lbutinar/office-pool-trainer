@@ -57,65 +57,53 @@ def check_camera_options(p: argparse.ArgumentParser, args: argparse.Namespace) -
         p.error("--jpeg-quality must be 0 to 100")
 
 
+# (option, ShotSettings field, type, help). The default comes from ShotSettings.
+SHOT_OPTIONS = [
+    ("--shot-still", "still", float, "seconds without a ball moving that end a shot"),
+    ("--shot-shortest", "shortest", float, "shorter ball movement is not a shot (a nudge), in seconds"),
+    ("--shot-longest", "longest", float, "longer ball movement is not a shot (racking), in seconds"),
+    ("--shot-move", "move", float, "how far a ball must move to count, in ball widths"),
+    ("--shot-gap", "gap", float, "seconds back to the older picture balls are also compared with"),
+    ("--shot-width", "width", int, "width in pixels of the small picture the balls are found on"),
+    ("--cloth-hue", "cloth_hue", int, "how far a hue (0-179) may be from the cloth's to count as cloth"),
+    (
+        "--cloth-shadow",
+        "cloth_shadow",
+        float,
+        "how dark cloth in a shadow may get, as a share of its brightness",
+    ),
+    ("--ball-min", "ball_min", float, "the smallest ball's width, as a share of the cloth's width"),
+    ("--ball-max", "ball_max", float, "the largest ball's width, as a share of the cloth's width"),
+    (
+        "--ball-edge",
+        "edge",
+        float,
+        "how far a ball's centre must be from the cloth's edge, as a share of its width",
+    ),
+]
+
+
 def add_shot_options(p: argparse.ArgumentParser) -> None:
     """Add the options for shot detection and the shot replay (defaults: ShotSettings, ClipSettings)."""
     shot, clip = ShotSettings(), ClipSettings()
     g = p.add_argument_group(
-        "shot detection", "when the table counts as moving, and which part of a shot is replayed"
+        "shot detection",
+        "how balls are found, when they count as moving, and which part of a shot is replayed",
     )
-    g.add_argument(
-        "--shot-motion",
-        type=float,
-        default=shot.motion,
-        help=f"percent of the table picture that must change to count as motion (default {shot.motion:g})",
-    )
-    g.add_argument(
-        "--shot-pixel",
-        type=int,
-        default=shot.pixel,
-        help=f"how much a pixel's brightness (0-255) must change to count (default {shot.pixel})",
-    )
-    g.add_argument(
-        "--shot-still",
-        type=float,
-        default=shot.still,
-        help=f"seconds without motion that end a shot (default {shot.still:g})",
-    )
-    g.add_argument(
-        "--shot-shortest",
-        type=float,
-        default=shot.shortest,
-        help=f"shorter motion is not a shot, in seconds (default {shot.shortest:g})",
-    )
-    g.add_argument(
-        "--shot-longest",
-        type=float,
-        default=shot.longest,
-        help=f"longer motion is not a shot (racking, leaning over), in seconds (default {shot.longest:g})",
-    )
-    g.add_argument(
-        "--shot-width",
-        type=int,
-        default=shot.width,
-        help=f"width in pixels of the small picture motion is measured on (default {shot.width})",
-    )
-    g.add_argument(
-        "--shot-gap",
-        type=float,
-        default=shot.gap,
-        help=f"seconds between the two pictures compared for motion (default {shot.gap:g})",
-    )
+    for option, field, kind, text in SHOT_OPTIONS:
+        default = getattr(shot, field)
+        g.add_argument(option, type=kind, default=default, help=f"{text} (default {default:g})")
     g.add_argument(
         "--replay-before",
         type=float,
         default=clip.before,
-        help=f"seconds replayed before the motion started (default {clip.before:g})",
+        help=f"seconds replayed before the first ball moved (default {clip.before:g})",
     )
     g.add_argument(
         "--replay-after",
         type=float,
         default=clip.after,
-        help=f"seconds replayed after the motion stopped (default {clip.after:g})",
+        help=f"seconds replayed after the last ball stopped (default {clip.after:g})",
     )
     g.add_argument(
         "--replay-longest",
@@ -133,13 +121,17 @@ def add_shot_options(p: argparse.ArgumentParser) -> None:
 
 def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     """Reject shot options that cannot work (exits with a usage message)."""
-    if not 0 < args.shot_motion <= 100:
-        p.error("--shot-motion must be more than 0 and at most 100")
-    if not 0 <= args.shot_pixel <= 254:
-        p.error("--shot-pixel must be 0 to 254")
-    if args.shot_width < 16:
-        p.error("--shot-width must be at least 16")
-    for name in ("shot_still", "shot_gap", "replay_longest"):
+    if args.shot_width < 64:
+        p.error("--shot-width must be at least 64")
+    if not 0 <= args.cloth_hue <= 90:
+        p.error("--cloth-hue must be 0 to 90")
+    if not 0 <= args.ball_edge < 0.5:
+        p.error("--ball-edge must be 0 to 0.5")
+    if not 0 <= args.cloth_shadow <= 1:
+        p.error("--cloth-shadow must be 0 to 1")
+    if not 0 < args.ball_min < args.ball_max <= 1:
+        p.error("--ball-min and --ball-max must be more than 0, at most 1, and --ball-min the smaller")
+    for name in ("shot_still", "shot_gap", "shot_move", "replay_longest"):
         if getattr(args, name) <= 0:
             p.error(f"--{name.replace('_', '-')} must be more than 0")
     for name in ("shot_shortest", "replay_before", "replay_after"):
@@ -147,7 +139,7 @@ def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> 
             p.error(f"--{name.replace('_', '-')} must not be negative")
     if args.shot_longest < args.shot_shortest:
         p.error("--shot-longest must not be less than --shot-shortest")
-    # A clip starts playing once the table has been still for --shot-still, and its first frame must still be
+    # A clip starts playing once the balls have been still for --shot-still, and its first frame must still be
     # in memory then (and a little later, for Replay last shot).
     needed = args.replay_longest + args.shot_still
     if args.history < needed:
@@ -155,17 +147,9 @@ def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> 
 
 
 def shot_settings(args: argparse.Namespace) -> tuple[ShotSettings, ClipSettings]:
-    shot = ShotSettings(
-        motion=args.shot_motion,
-        pixel=args.shot_pixel,
-        still=args.shot_still,
-        shortest=args.shot_shortest,
-        longest=args.shot_longest,
-        width=args.shot_width,
-        gap=args.shot_gap,
-    )
+    values = {field: getattr(args, option[2:].replace("-", "_")) for option, field, _, _ in SHOT_OPTIONS}
     clip = ClipSettings(before=args.replay_before, after=args.replay_after, longest=args.replay_longest)
-    return shot, clip
+    return ShotSettings(**values), clip
 
 
 def make_feed(

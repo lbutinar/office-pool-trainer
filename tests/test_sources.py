@@ -55,10 +55,10 @@ def test_test_pattern_ball_is_still_between_shots_and_rolls_during_them():
     assert src.ball_at(stopped) == src.ball_at(11.9)  # still until the next shot
     assert src.ball_at(12.0)[0] == src.ball_at(11.9)[0] and src.ball_at(12.0)[1] == 2
     assert src.ball_at(12.1)[0] != src.ball_at(12.0)[0]
-    r = src.radius
+    x0, x1, y0, y1 = src.bounds
     for i in range(100):
         x, y = src.ball_at(i / 2)[0]
-        assert r <= x <= 320 - r and r <= y <= 180 - r  # stays on the table
+        assert x0 <= x <= x1 and y0 <= y <= y1  # stays on the cloth
 
 
 def test_test_pattern_frames_only_change_while_the_ball_rolls():

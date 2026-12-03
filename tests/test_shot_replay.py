@@ -1,4 +1,3 @@
-import numpy as np
 import pytest
 from history import FrameHistory
 from shot_replay import Clip, ClipSettings, ShotReplay, clip_for
@@ -35,7 +34,8 @@ def test_shot_plays_once_at_normal_speed_then_holds_its_end():
     assert shots.status(16.5) == {
         "shots": 1,
         "moving": False,
-        "motion": 0.0,
+        "balls": 0,
+        "moving_balls": 0,
         "replay": {"shot": 1, "position": 2.0, "duration": 4.5},
     }
     assert shots.status(19.0)["replay"] is None  # played
@@ -66,16 +66,16 @@ def test_skip_and_replay_last_shot():
 
 
 def test_on_frame_replays_shots_found_by_the_detector():
-    shots = ShotReplay(ShotDetector(ShotSettings(still=1.0)))
-    still = np.zeros((90, 160, 3), np.uint8)
-    moved = still.copy()
-    moved[30:60, 60:100] = 255
-    for i in range(60):  # 2 s at 30 fps: still, a big change for 1 s, still
-        shots.on_frame(i / 30, moved if 15 <= i < 45 and i % 2 else still)
-    assert shots.status(2.0)["shots"] == 0
-    for i in range(60, 120):
-        shots.on_frame(i / 30, still)
-    status = shots.status(4.0)
+    t = FakeTime()
+    source = TestPatternSource(320, 180, 15, t.clock, t.sleep, first=1.0, period=20.0)
+    shots = ShotReplay(ShotDetector(ShotSettings(still=1.0)), clock=t.clock)
+    while t.now < 3.0:  # the ball is still rolling
+        shots.on_frame(t.now, source.read())
+    status = shots.status(t.now)
+    assert status["shots"] == 0 and status["moving"] and status["balls"] == 1
+    while t.now < 6.0:  # it stopped after 2.5 s, and 1 s later the shot is over
+        shots.on_frame(t.now, source.read())
+    status = shots.status(t.now)
     assert status["shots"] == 1 and status["replay"]["shot"] == 1
 
 

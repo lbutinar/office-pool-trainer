@@ -84,13 +84,21 @@ Constraints:
 
    *End game* asks who won, with the leader already selected. Each game is saved with its players, winner,
    balls potted (or points) per player, fouls per player and kind, and how long it took.
-6. **Shot-triggered replay:** the app keeps the last 20 s of every camera in memory and watches the table
-   camera for motion. A shot is *motion on the cloth, then the table still again* (default: still for 1.5 s).
+6. **Shot-triggered replay:** the app keeps the last 20 s of every camera in memory and finds the balls on
+   the table camera's picture. A shot is *balls moving, then no ball moving again* (default: none for 1.5 s).
    When a shot ends, the screen plays it back once at normal speed, with the stroke camera beside it over the
-   same seconds, then returns to live. The clip runs from 1 s before the motion started to the moment the balls
-   stopped, at most 10 s. Motion is measured on a small, blurred, grey copy of the cropped table picture (the
-   share of pixels that changed since the previous frame), so it costs little CPU. Timings, thresholds and the
-   replay speed are settings; slow motion can come later if we want it. *Replay last shot* and
+   same seconds, then returns to live. The clip runs from 1 s before the first ball moved to the moment the
+   balls stopped, at most 10 s. Balls are found on a small copy of the cropped table picture: the round
+   patches inside the cloth that are not cloth colour, ball-sized and away from the cushions. A ball moves when
+   its centre moves by more than a fraction of its width. This costs a few milliseconds per frame. Timings,
+   thresholds and the replay speed are settings; slow motion can come later if we want it.
+
+   *Changed on 3 December 2026, after testing at the table:* this point first watched the picture for motion
+   (the share of pixels that changed). At the table, people walking around it, leaning over it and moving
+   their cue were motion too: one round of play was 36 s of motion without a break, too long to be a shot,
+   so nothing was replayed. Watching only the balls ignores
+   all of that, so ball finding moved forward from stage 3. Pots, fouls and scoring from ball tracking stay in
+   stage 3. *Replay last shot* and
    *Skip* on the remote cover detection mistakes. The fixed-delay replay from stage 1 remains as an option.
 7. **Leaderboard:** games played, games won and win rate, **ball difference** (balls a player potted minus
    balls their opponents potted, added up over their games; points in snooker), and fouls per game. It covers
@@ -161,17 +169,18 @@ run 3.12). Which drills come first is decided at that point.
   leaderboard interesting. Rejected.
 - **Replay only on request** (a button after every shot) instead of detecting shots. Reliable, but someone has
   to tap after every shot, and the point is to see it without touching anything. Kept as the fallback button.
-- **Detecting shots, pots and fouls by tracking the balls.** The most reliable signal, and it would keep the
-  score without tapping, but it is stage 3 work. Motion detection and score buttons now; ball tracking can
-  take over when it exists.
+- **Detecting shots by motion in the picture** (the first version of point 6). Cheap and simple, but people
+  and cues around the table are motion too. Replaced by finding the balls after testing at the table.
+- **Detecting pots and fouls by tracking the balls.** It would keep the score without tapping, but it is
+  stage 3 work. Finding the balls for shots now, score buttons now; pots and fouls can build on it later.
 
 ## Consequences
 - The screen's layout moves from `replay/screen.py` to HTML and CSS, which is much easier to change. The
   camera code (`feed.py`, `sources.py`, `frames.py`) stays; the delay buffer grows into a buffer of the last
   20 s that clips can be cut from. 20 s of 1080p JPEG frames from two cameras is about 400 MB of memory.
-- Motion detection will sometimes be fooled: an arm reaching over the cloth, racking the balls, someone
-  leaning on the table after the shot. Expect a few wrong or missed replays until it is tuned on real clips;
-  *Skip* and *Replay last shot* cover the rest, and stage 3 ball tracking makes it reliable.
+- Shot detection will sometimes be fooled: a ball hidden under an arm, two balls touching, a ball put back
+  by hand. Expect a few wrong or missed replays until it is tuned on real clips; *Skip* and *Replay last
+  shot* cover the rest.
 - The score is only as good as the taps. Somebody has to tap *Potted* and *Foul* during the game; *Undo* fixes
   mistakes, and the score on the screen makes them easy to spot.
 - Stage 3 overlays (the cue ball's path, target zones) can be drawn either into the frames on the server or

@@ -3,14 +3,18 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
-- Automatic shot replay on the web screen: it shows the table live, sees when the balls move and then stop,
-  and plays each shot back once at normal speed, with the stroke camera over the same seconds and a bar
-  showing how far it is. Then it goes back to live. Keys `r` (replay the last shot) and `space` (skip).
-- Shot detection options (`--shot-motion`, `--shot-pixel`, `--shot-still`, `--shot-shortest`,
-  `--shot-longest`, `--shot-width`, `--shot-gap`), replay options (`--replay-before`, `--replay-after`,
-  `--replay-longest`) and `--history` (seconds of every camera kept for replays, default 20).
-- `replay/find_shots.py` lists the shots found in a video file, for tuning those options on clips filmed at
-  the table.
+- Automatic shot replay on the web screen: it shows the table live, finds the balls on the cloth and sees
+  when they move and then stop, and plays each shot back once at normal speed, with the stroke camera over
+  the same seconds and a bar showing how far it is. Then it goes back to live. People around the table and
+  their cues don't count as a shot. Keys `r` (replay the last shot) and `space` (skip).
+- Shot detection options (`--shot-move`, `--shot-still`, `--shot-shortest`, `--shot-longest`,
+  `--shot-gap`, `--shot-width`, `--cloth-hue`, `--cloth-shadow`, `--ball-min`, `--ball-max`,
+  `--ball-edge`), replay options (`--replay-before`, `--replay-after`, `--replay-longest`) and `--history`
+  (seconds of every camera kept for replays, default 20).
+- `--camera test` draws a table whose white ball is hit every 11 seconds, so the shot replay can be tried
+  without a camera.
+- `replay/find_shots.py` lists the shots found in a video file and how many balls it found, for tuning those
+  options on clips filmed at the table.
 - Controls bar on the web screen: it shows when the mouse moves (or on `Esc`) and hides by itself, with
   replay, live, the live corner, and *Minimise* and *Close* for the kiosk window, which has no title bar.
   `install-app-task.ps1` adds a desktop shortcut that opens the screen again.

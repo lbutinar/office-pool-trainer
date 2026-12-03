@@ -103,9 +103,10 @@ class TestPatternSource:
     """A generated table where the cue ball is hit every `period` seconds, rolls, slows down and stops.
 
     For trying the app, shot replays included, without any camera or clip. The first shot comes after
-    `first` seconds; each one rolls for 2.5 to 4 s, bouncing off the cushions. The shot number in the corner
-    changes when a shot starts, so a replay is easy to tell from the live picture. Nothing else changes
-    between frames, so the still table really is still for the shot detector.
+    `first` seconds; each one rolls for 2.5 to 4 s, bouncing off the cushions. The shot number in the band
+    above the table changes when a shot starts, so a replay is easy to tell from the live picture. The
+    table is drawn like the real one from above (wooden rails, cloth-covered cushions, pockets on the edge),
+    so the shot detector finds its ball the same way.
     """
 
     __test__ = False  # not a pytest test class
@@ -126,7 +127,12 @@ class TestPatternSource:
         self._clock = clock
         self._start = clock()
         self.radius = max(4, height // 40)
-        self._rests = [(width * 0.3, height * 0.5)]  # where the ball lies before each shot
+        self.band = height // 10  # dark band above the table, for the label
+        self.rail = max(4, height // 30)  # wooden rail
+        self.cushion = max(3, height // 45)  # cloth-covered cushion inside the rail
+        edge = self.rail + self.cushion + self.radius  # nearest a ball's centre gets to the picture's edge
+        self.bounds = (edge, width - edge, self.band + edge, height - edge)  # x from, x to, y from, y to
+        self._rests = [(width * 0.3, (self.band + height) * 0.5)]  # where the ball lies before each shot
 
     def roll_seconds(self, shot: int) -> float:
         """How long shot number `shot` (from 0) rolls."""
@@ -138,9 +144,9 @@ class TestPatternSource:
         distance = (0.8 + 0.4 * (shot % 2)) * self.width
         roll = self.roll_seconds(shot)
         done = 1 - (1 - min(u, roll) / roll) ** 2  # share of the distance covered, slowing down evenly
-        r = self.radius
-        x = fold(rest[0] + math.cos(angle) * distance * done, r, self.width - r)
-        y = fold(rest[1] + math.sin(angle) * distance * done, r, self.height - r)
+        x0, x1, y0, y1 = self.bounds
+        x = fold(rest[0] + math.cos(angle) * distance * done, x0, x1)
+        y = fold(rest[1] + math.sin(angle) * distance * done, y0, y1)
         return x, y
 
     def ball_at(self, t: float) -> tuple[tuple[float, float], int]:
@@ -156,18 +162,21 @@ class TestPatternSource:
     def read(self) -> Frame | None:
         self._pacer.wait()
         (x, y), shots = self.ball_at(self._clock() - self._start)
-        w, h = self.width, self.height
+        w, h, top = self.width, self.height, self.band
         frame = np.zeros((h, w, 3), np.uint8)
-        frame[:] = (40, 110, 20)  # cloth green (BGR)
-        cv2.rectangle(frame, (0, 0), (w - 1, h - 1), (20, 50, 90), max(4, h // 30))  # cushions
-        for px in (0, w // 2, w - 1):
-            for py in (0, h - 1):
+        frame[:top] = (30, 30, 30)
+        frame[top:] = (20, 50, 90)  # wooden rails (BGR)
+        r, c = self.rail, self.cushion
+        frame[top + r : h - r, r : w - r] = (30, 90, 15)  # cushions: the cloth, a little darker
+        frame[top + r + c : h - r - c, r + c : w - r - c] = (40, 110, 20)  # cloth green
+        for px in (r + c, w // 2, w - r - c):
+            for py in (top + r + c, h - r - c):
                 cv2.circle(frame, (px, py), max(6, h // 22), (10, 10, 10), -1, cv2.LINE_AA)  # pockets
         cv2.circle(frame, (round(x), round(y)), self.radius, (245, 245, 245), -1, cv2.LINE_AA)
         scale = h / 360
         label = f"test pattern   shot {shots}" if shots else "test pattern"
         cv2.putText(
-            frame, label, (int(30 * scale), int(40 * scale)), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale,
+            frame, label, (int(20 * scale), int(top * 0.7)), cv2.FONT_HERSHEY_SIMPLEX, 0.6 * scale,
             (200, 200, 200), max(1, int(scale)), cv2.LINE_AA,
         )  # fmt: skip
         return frame
