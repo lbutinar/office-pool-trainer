@@ -1,5 +1,5 @@
 # 0003 Table screen layout, turns and rating
-Status: proposed
+Status: accepted
 Date: 2026-12-03
 
 ## Context
