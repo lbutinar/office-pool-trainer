@@ -135,13 +135,12 @@ form.name button { width: auto; justify-content: center; background: var(--go); 
 button.pot { min-height: 72px; background: var(--go); font-size: 18px; }
 button.foul { color: var(--danger); }
 
-/* Snooker: a button per ball, with its points, in its colour (`--ball`, from the table status). */
+/* A kind scored in points (snooker): a button per ball, with its points, in its colour. The colours, and
+   whether a ball is wide or outlined, come from the kind's rules in the table status (game_kinds.py). */
 .balls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.balls button { min-height: 48px; padding: 0; border-radius: 999px; font-size: 17px; color: #fff; background: var(--ball); }
-.balls .red { grid-column: 1 / -1; }
-.balls .yellow,
-.balls .pink { color: #000; }
-.balls .black { border: 1px solid var(--line); }
+.balls button { min-height: 48px; padding: 0; border-radius: 999px; font-size: 17px; color: var(--ball-text, #fff); background: var(--ball); }
+.balls .wide { grid-column: 1 / -1; }
+.balls .outline { border: 1px solid var(--line); }
 
 .detail { display: grid; gap: 8px; }
 .last {

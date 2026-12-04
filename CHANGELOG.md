@@ -9,7 +9,9 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   twice a second, from `/api/layout`. The game is the one on the remote, else the last one, else `--game`.
 - The kinds of game are in one place, `replay/game_kinds.py`: the balls of each and how it is scored (points
   or balls, the foul penalties, the remote's ball buttons, "break" or "run"). The remote, the screen and the
-  database read them from there, so a new kind of game is one entry in that file. Nothing looks different.
+  database read them from there, so a new kind of game is one entry in that file (the remote's ball buttons
+  take their text colour and shape from it too). Nothing looks different. Old games of a kind renamed or taken
+  out of that file still show, counted in balls; they can't be played again as a rematch.
   The database is changed once on the first start (migration 0004): it no longer lists the kinds of game and
   ball names itself, and keeps every game.
 - Ball trails on shot replays: each ball that rolls draws its path behind it as the replay plays, white for

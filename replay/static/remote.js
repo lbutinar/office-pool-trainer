@@ -309,9 +309,11 @@ function scoreButtons(game) {
     column.append(el("h2", { textContent: p.name }));
     if (balls.length) {
       const row = el("div", { className: "balls" });
-      for (const { ball, points, colour } of balls) {
-        const b = button(String(points), () => send("pot", { player: p.id, ball }), { cls: `ball ${ball}` });
+      for (const { ball, points, colour, text, wide, outline } of balls) {
+        const cls = `ball${wide ? " wide" : ""}${outline ? " outline" : ""}`;
+        const b = button(String(points), () => send("pot", { player: p.id, ball }), { cls });
         b.style.setProperty("--ball", colour);
+        b.style.setProperty("--ball-text", text);
         b.setAttribute("aria-label", `${p.name} potted the ${ball}`);
         row.append(b);
       }

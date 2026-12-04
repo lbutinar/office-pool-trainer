@@ -504,16 +504,30 @@ def test_the_view_sends_how_each_kind_is_scored(table):
 def test_a_new_kind_of_game_is_one_entry_in_game_kinds(table, shots, monkeypatch):
     # Nothing else knows the kinds by name: one more entry is offered, played, scored, stored and shown.
     gold = BallType("gold", "#d4af37", points=5, count=2, shown="#e0b000")
-    kind = GameKind("bar", (CUE_BALL, gold, BallType("grey", "#888888", points=1)), True, (2, 3), "streak")
+    kind = GameKind("bar", (CUE_BALL, gold, BallType("grey", "#888888", points=1)), True, (2, 5), "streak")
     monkeypatch.setitem(GAME_KINDS, "bar", kind)
     assert "bar" in table.view()["kinds"]
     assert table.view()["rules"]["bar"] == {
         "points": True,
-        "penalties": [2, 3],
+        "penalties": [2, 5],
         "run": "streak",
-        "balls": [
-            {"ball": "gold", "points": 5, "colour": "#e0b000"},
-            {"ball": "grey", "points": 1, "colour": "#888888"},
+        "balls": [  # a light ball gets dark text, and one there are several of a wide button
+            {
+                "ball": "gold",
+                "points": 5,
+                "colour": "#e0b000",
+                "text": "#000",
+                "wide": True,
+                "outline": False,
+            },
+            {
+                "ball": "grey",
+                "points": 1,
+                "colour": "#888888",
+                "text": "#fff",
+                "wide": False,
+                "outline": False,
+            },
         ],
     }
     ana, bor = start(table, "Ana", "Bor", kind="bar")
@@ -526,15 +540,44 @@ def test_a_new_kind_of_game_is_one_entry_in_game_kinds(table, shots, monkeypatch
     ok(send(table, "foul", player=ana))  # the first penalty by default
     assert scores(table) == [6, 2]
     tap = score(table)["last_tap"]["id"]
-    ok(send(table, "foul_detail", tap=tap, penalty=3))
-    assert scores(table) == [6, 3]
-    assert send(table, "foul_detail", tap=tap, penalty=4) == {
+    ok(send(table, "foul_detail", tap=tap, penalty=5))
+    assert scores(table) == [6, 5]
+    # Only the penalties listed: 3 lies between them but isn't one.
+    assert send(table, "foul_detail", tap=tap, penalty=3) == {
         "ok": False,
-        "error": "A foul gives 2 to 3 points.",
+        "error": "A foul gives 2 or 5 points.",
     }
     ok(send(table, "end", winner=ana))
     last = table.view()["last"]
     assert last["kind"] == "bar" and last["score"]["leader"] == ana
+
+
+def test_games_of_a_kind_no_longer_known_still_show(store, shots, clock, monkeypatch):
+    # A kind renamed or removed in game_kinds.py while games of it are stored (0004 keeps any kind): the
+    # remote and the screen still work, and those games are shown in balls.
+    monkeypatch.setitem(GAME_KINDS, "bowls", GameKind("bowls", (CUE_BALL,)))
+    table = Table(store, shots, clock=clock)
+    ana, bor = start(table, "Ana", "Bor", kind="bowls")
+    ok(send(table, "pot", player=ana))
+    ok(send(table, "end", winner=ana))
+    ok(send(table, "rematch", breaker=bor))
+    ok(send(table, "pot", player=bor))
+    monkeypatch.delitem(GAME_KINDS, "bowls")
+
+    table = Table(store, shots, clock=clock)  # a restart with the game still going
+    assert table.view()["game"]["kind"] == "bowls" and scores(table) == [0, 1]
+    ok(send(table, "pot", player=bor))
+    ok(send(table, "foul", player=bor))  # no penalties
+    assert scores(table) == [0, 2]
+    ok(send(table, "end", winner=bor))
+    assert table.view()["last"]["kind"] == "bowls" and table.view()["last"]["score"]["leader"] == bor
+    assert table.kind() == "8-ball"  # the virtual table expects a set it knows
+    assert send(table, "rematch") == {
+        "ok": False,
+        "error": "bowls isn't played here any more. Start a new game.",
+    }
+    ok(send(table, "new_game"))
+    assert table.view()["setup"]["kind"] == "8-ball"
 
 
 def test_snooker_scores_points_by_ball_and_penalty(table):

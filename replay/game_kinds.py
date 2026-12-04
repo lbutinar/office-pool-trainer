@@ -34,6 +34,32 @@ class BallType:
     def shown_colour(self) -> str:
         return self.shown or self.colour
 
+    def button(self) -> dict:
+        """How the remote draws this ball's button: its colour, text that reads on it, wide for a ball there
+        are several of (snooker's reds, the most potted), and an outline for one too dark to see on the
+        page."""
+        light = luminance(self.shown_colour)
+        return {
+            "colour": self.shown_colour,
+            "text": "#000" if light > LIGHT else "#fff",
+            "wide": self.count > 1,
+            "outline": light < DARK,
+        }
+
+
+LIGHT = 0.3  # a ball shown brighter than this (relative luminance, 0-1) gets black text, else white
+DARK = 0.03  # a ball shown darker than this gets an outline, so it shows on the remote's dark page
+
+
+def luminance(colour: str) -> float:
+    """The relative luminance (WCAG) of a CSS `#rrggbb` colour, 0 (black) to 1 (white)."""
+    linear = []
+    for i in (1, 3, 5):
+        c = int(colour[i : i + 2], 16) / 255
+        linear.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    r, g, b = linear
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
 
 @dataclass(frozen=True)
 class GameKind:
@@ -44,6 +70,16 @@ class GameKind:
     points: bool = False  # scored in points (pots and foul penalties), not balls potted
     penalties: tuple[int, ...] = ()  # the points a foul can give the opponent, the first by default; () none
     run: str = "run"  # what the score of one visit to the table is called ("break" in snooker)
+
+    def __post_init__(self) -> None:
+        # A kind scored in points names the ball on every pot, so each ball but the cue ball needs points;
+        # a kind scored in balls counts every pot as one, so points on its balls would only mislead.
+        if self.points and any(b.points <= 0 for b in self.balls if not b.cue):
+            raise ValueError(f"{self.name}: scored in points, so every ball but the cue ball needs points")
+        if not self.points and any(b.points for b in self.balls):
+            raise ValueError(f"{self.name}: scored in balls, so its balls have no points")
+        if any(p <= 0 for p in self.penalties):
+            raise ValueError(f"{self.name}: a foul's penalty is more than 0 points")
 
     @property
     def ball_count(self) -> int:
@@ -66,7 +102,7 @@ class GameKind:
             "points": self.points,
             "penalties": list(self.penalties),
             "run": self.run,
-            "balls": [{"ball": b.name, "points": b.points, "colour": b.shown_colour} for b in self.pot_balls],
+            "balls": [{"ball": b.name, "points": b.points, **b.button()} for b in self.pot_balls],
         }
 
 
@@ -118,5 +154,7 @@ KINDS = tuple(GAME_KINDS)  # the order the remote offers them in; the first is t
 
 
 def game_kind(name: str) -> GameKind:
-    """The kind of game called `name`. Raises KeyError for a kind this app doesn't know."""
-    return GAME_KINDS[name]
+    """The kind of game called `name`. A game stored under a kind this app doesn't know (one renamed or
+    removed here since) gets a plain kind of that name: scored in balls, with no foul penalties, and no balls
+    for the virtual table to expect. So old games still show, and can't break the remote or the screen."""
+    return GAME_KINDS.get(name) or GameKind(name, ())

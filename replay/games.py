@@ -150,7 +150,7 @@ class Table:
             if s.setup is not None:
                 return s.setup.kind
             last = self._store.last_game()
-            return last.kind if last is not None else self._default_kind
+            return last.kind if last is not None and last.kind in GAME_KINDS else self._default_kind
 
     # --- commands
 
@@ -215,11 +215,14 @@ class Table:
             self._need("idle")
             if action == "new_game":
                 last = self._store.last_game()
-                self._state = _State("setup", setup=Setup(kind=last.kind if last else self._default_kind))
+                known = last is not None and last.kind in GAME_KINDS  # not one renamed or removed since
+                self._state = _State("setup", setup=Setup(kind=last.kind if known else self._default_kind))
                 return True
             last = self._store.last_game()
             if last is None:
                 raise Refused("No game to play again yet.")
+            if last.kind not in GAME_KINDS:
+                raise Refused(f"{last.kind} isn't played here any more. Start a new game.")
             breaker = self._player_in(c.get("breaker"), last.players)
             self._state = _State(
                 "playing", game=self._store.start_game(last.kind, last.player1, last.player2, breaker, now)
@@ -323,7 +326,10 @@ class Table:
     @staticmethod
     def _penalty(rules: GameKind, penalty: object) -> int:
         if type(penalty) is not int or penalty not in rules.penalties:
-            raise Refused(f"A foul gives {min(rules.penalties)} to {max(rules.penalties)} points.")
+            # The values allowed, not a range: (2, 5) has no 3.
+            *most, last = (str(p) for p in rules.penalties)
+            allowed = f"{', '.join(most)} or {last}" if most else last
+            raise Refused(f"A foul gives {allowed} points.")
         return penalty
 
     def _tap_in(self, game: Game, tap_id: object) -> Tap:
