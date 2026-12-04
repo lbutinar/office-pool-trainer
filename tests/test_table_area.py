@@ -39,6 +39,18 @@ def test_the_table_is_learnt_from_ten_seconds_of_pictures():
     assert area.mask[200, 260] == 255 and area.mask[5, 5] == 0
 
 
+def test_the_dark_line_along_a_cushion_does_not_cut_into_the_table():
+    # At the table the line where the cloth meets the bottom cushion is too dark for cloth, and cut a slit
+    # along the cushion from the bottom-left pocket into the table learnt.
+    frames = samples()
+    for frame in frames:
+        cv2.line(frame, (LEFT - 4, BOTTOM + 1), (250, BOTTOM + 1), (60, 40, 10), 2)
+    area = learn(TableLock(ShotSettings()), frames)
+    assert area is not None
+    assert all(area.mask[BOTTOM + 1, x] == 255 for x in range(LEFT + 20, 250, 10))
+    assert area.mask[BOTTOM + 4, LEFT - 4] == 0  # the pocket is still not the table
+
+
 def test_pictures_closer_together_than_the_step_are_not_counted_twice():
     learner = TableLearner(ShotSettings())
     frames = [table() for _ in range(300)]  # 10 s at 30 fps: only every 15th is taken

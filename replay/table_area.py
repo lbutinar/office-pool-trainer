@@ -39,6 +39,10 @@ LEARN_STEP = 0.5  # seconds between the pictures taken for that
 # than the largest is a picture of one colour all over (a dark or covered camera), where all looks like cloth.
 SMALLEST_TABLE = 0.2
 LARGEST_TABLE = 0.9
+# Gaps in the cloth this narrow, as a share of the picture's width, are closed: the dark line where the cloth
+# meets a cushion is too dark for cloth and cut a slit along the cushion from a pocket (1-2 px at the table).
+# The pockets' notches are far wider (about 5 % of the width), so they stay.
+CLOSE_GAP = 0.012
 
 
 def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -130,6 +134,10 @@ class TableLearner:
         if self._count < self._needed:
             return None
         mostly = (self._votes * 2 >= self._count).astype(np.uint8) * 255
+        size = max(3, round(CLOSE_GAP * mostly.shape[1]) // 2 * 2 + 1)  # odd
+        mostly = cv2.morphologyEx(
+            mostly, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        )
         self.reset()
         outline = largest_patch(mostly)
         if outline is None or not SMALLEST_TABLE <= cv2.contourArea(outline) / mostly.size <= LARGEST_TABLE:
