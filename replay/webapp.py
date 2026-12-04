@@ -7,9 +7,9 @@ updating. The buffers already hold JPEG frames, so they are sent as they are. Th
 camera).
 
 The phone remote is `/` (`static/remote.html`). It sends commands to `/api/command` and waits for changes on
-`/api/table?after=<version>`, which answers as soon as the state's version moves on (or after a while with
-the same view). The screen gets the same view in `/api/status`, and `/qr.svg` is the QR code that opens the
-remote.
+`/api/table?after=<version>&settings=<count>`, which answers as soon as the state's version or its settings
+count moves on (or after a while with the same view). The screen gets the same view in `/api/status`, and
+`/qr.svg` is the QR code that opens the remote.
 
 `/sounds/<file>` serves sound files of your own from the sounds folder (`sounds.py`); `/api/status` lists
 them.
@@ -212,12 +212,17 @@ def create_app(
         }
 
     @app.get("/api/table")
-    async def table_view(after: int | None = None) -> dict:
-        """The game state for the remote. With `after`, waits until the version is a different one, at most
-        `wait_longest` seconds, so a phone sees a change at once without asking many times a second."""
+    async def table_view(after: int | None = None, settings: int | None = None) -> dict:
+        """The game state for the remote. With `after`, waits until the version is a different one (or, with
+        `settings`, the settings count), at most `wait_longest` seconds, so a phone sees a change at once
+        without asking many times a second."""
         if after is not None:
             waited = 0.0
-            while games.version == after and waited < wait_longest:
+            while (
+                games.version == after
+                and (settings is None or games.settings == settings)
+                and waited < wait_longest
+            ):
                 await asyncio.sleep(WAIT_STEP)
                 waited += WAIT_STEP
         return {"started": started, **games.view()}

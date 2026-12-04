@@ -1,10 +1,10 @@
 // Phone remote: shows only the buttons for what the table screen is doing now, and sends taps to the server.
 //
-// The server holds the state (games.py). This page waits on /api/table?after=<version>, which answers as
-// soon as anything changes, and redraws from it. Every tap is a command with its own id, sent again unchanged
-// if the network drops it, so a retry never counts twice. Commands that act on what this phone shows carry the
-// version it was drawn from; if someone else changed things in between, the server says "conflict", and the
-// page redraws so the player can look again (decision record 0002, point 4).
+// The server holds the state (games.py). This page waits on /api/table?after=<version>&settings=<count>,
+// which answers as soon as anything changes, and redraws from it. Every tap is a command with its own id, sent
+// again unchanged if the network drops it, so a retry never counts twice. Commands that act on what this phone
+// shows carry the version it was drawn from; if someone else changed things in between, the server says
+// "conflict", and the page redraws so the player can look again (decision record 0002, point 4).
 "use strict";
 
 const RETRIES = [500, 1000, 2000, 4000]; // ms to wait before each retry of a command that got no answer
@@ -25,7 +25,8 @@ function newId() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function send(action, args = {}) {
+// `keep` leaves a question this phone has open (such as "End game, who won?"): for the sound switch.
+async function send(action, args = {}, keep = false) {
   if (busy || !view) return;
   busy = true;
   note("");
@@ -47,7 +48,7 @@ async function send(action, args = {}) {
         const answer = await response.json();
         if (answer.conflict) note("Someone else changed it just now. Here's how it looks.");
         else if (answer.error) note(answer.error);
-        if (answer.ok || answer.conflict) local = null;
+        if ((answer.ok || answer.conflict) && !keep) local = null;
         show(answer.view);
         return;
       } catch {
@@ -67,7 +68,7 @@ async function send(action, args = {}) {
 async function follow() {
   for (;;) {
     try {
-      const after = view ? `?after=${view.version}` : "";
+      const after = view ? `?after=${view.version}&settings=${view.settings}` : "";
       const response = await fetch(`/api/table${after}`, { cache: "no-store" });
       if (!response.ok) throw new Error(`status ${response.status}`);
       const next = await response.json();
@@ -93,7 +94,7 @@ function typingName() {
 }
 
 function show(next) {
-  const changed = !view || next.version !== view.version;
+  const changed = !view || next.version !== view.version || next.settings !== view.settings;
   if (view && next.state !== view.state) local = null; // a question this phone was asking no longer fits
   view = next;
   if (!changed && !waiting) return; // the wait for a change timed out: nothing to redraw
@@ -403,7 +404,7 @@ function renderSound() {
   sound.title = "Sound effects on the table screen";
 }
 
-$("#sound").addEventListener("click", () => send("sound", { on: !view.sound }));
+$("#sound").addEventListener("click", () => send("sound", { on: !view.sound }, true));
 
 function render() {
   if (!view) return;

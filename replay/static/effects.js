@@ -294,8 +294,13 @@ const Effects = (() => {
   }
 
   // Fetch the files ahead, so the first foul doesn't wait for one. Only once sound is on: nothing to fetch
-  // for a screen that stays quiet.
+  // for a screen that stays quiet. The screen calls this on every status, so it only acts when the files
+  // change (a file that fails to load is tried again when it is next played).
+  let preloaded = null;
   function preload(files) {
+    const key = JSON.stringify(files || {});
+    if (key === preloaded) return;
+    preloaded = key;
     const ctx = files && Object.keys(files).length ? context() : null;
     if (ctx) for (const url of Object.values(files)) load(ctx, url);
   }

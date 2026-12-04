@@ -36,3 +36,14 @@ def test_urls_change_when_the_file_does(tmp_path):
     stat = path.stat()
     os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
     assert sound_urls(find_sounds(tmp_path))["foul"] != first
+
+
+def test_urls_change_when_a_file_of_another_size_keeps_the_time(tmp_path):
+    # Windows keeps a file's time when another file is copied over it.
+    path = tmp_path / "foul.mp3"
+    path.write_bytes(b"one")
+    stat = path.stat()
+    first = sound_urls(find_sounds(tmp_path))["foul"]
+    path.write_bytes(b"a longer clip")
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert sound_urls(find_sounds(tmp_path))["foul"] != first

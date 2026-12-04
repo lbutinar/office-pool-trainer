@@ -317,7 +317,12 @@ function drawProgress() {
   requestAnimationFrame(drawProgress);
 }
 
+// Whether the last poll got no answer. The first status after that is not compared with the one before the
+// gap, or everything that happened meanwhile (a pot and the win, say) would play at once.
+let offline = false;
+
 function goOffline() {
+  offline = true;
   $("#offline").hidden = false;
   for (const img of document.querySelectorAll("img")) setStream(img, null);
   showProgress(null);
@@ -333,7 +338,8 @@ async function poll() {
       return;
     }
     started = status.started;
-    const before = last;
+    const before = offline ? null : last;
+    offline = false;
     last = status;
     $("#offline").hidden = true;
     render(status);

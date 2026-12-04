@@ -1,4 +1,5 @@
 import asyncio
+import time
 from pathlib import Path
 
 import numpy as np
@@ -303,6 +304,11 @@ def test_remote_waits_for_a_change_or_answers_after_a_while(feeds):
         assert client.get(f"/api/table?after={old}").json()["version"] == games.version  # behind: at once
         same = client.get(f"/api/table?after={games.version}").json()  # nothing happens: after 0.3 s
         assert same["version"] == games.version
+        games.command({"id": "sound-on-1", "action": "sound", "on": True})
+        asked = time.monotonic()
+        switched = client.get(f"/api/table?after={games.version}&settings=0").json()  # a settings change
+        assert time.monotonic() - asked < 0.25  # at once, not after the wait
+        assert switched["sound"] is True and switched["settings"] == 1
 
 
 def test_qr_code_opens_the_remote(feeds):

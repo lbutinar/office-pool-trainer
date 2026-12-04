@@ -285,15 +285,23 @@ def test_replay_and_skip_work_in_any_state_without_a_version(table, shots):
 
 def test_sound_is_off_until_switched_on_and_stays_after_a_restart(table, store, shots, clock):
     assert table.view()["sound"] is False
-    v = table.version
+    v, n = table.version, table.settings
     ok(send(table, "sound", version=0, on=True))  # any state, no version needed
-    assert table.view()["sound"] is True and table.version == v + 1
+    assert table.view()["sound"] is True and table.view()["settings"] == n + 1
     ok(send(table, "sound", on=True))  # already on: nothing changes
-    assert table.version == v + 1
+    assert table.settings == n + 1
+    assert table.version == v  # the game didn't change, so no other phone's tap is refused for it
     start(table, "Ana", "Bor")
     ok(send(table, "sound", version=0, on=False))
     ok(send(table, "sound", on=True))
     assert Table(store, shots, clock=clock).view()["sound"] is True
+
+
+def test_a_tap_sent_while_another_phone_switches_the_sound_still_counts(table):
+    seen = table.version  # both phones show the set-up
+    ok(send(table, "sound", on=True))  # phone B
+    ok(send(table, "new_game", version=seen))  # phone A, from the view it had: not a conflict
+    assert table.state == "setup"
 
 
 @pytest.mark.parametrize("on", [None, "yes", 1])

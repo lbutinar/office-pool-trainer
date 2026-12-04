@@ -37,13 +37,14 @@ def find_sounds(folder: Path | None) -> dict[str, Path]:
 
 
 def sound_urls(found: dict[str, Path]) -> dict[str, str]:
-    """Where the screen fetches each sound. The time the file last changed is in the address, so a file
-    replaced with another one of the same name is fetched again."""
+    """Where the screen fetches each sound. The time the file last changed and its size are in the address, so
+    a file replaced with another one of the same name is fetched again. Both, because Windows keeps a file's
+    time when it is copied over another one."""
     urls = {}
     for name, path in found.items():
         try:
-            changed = path.stat().st_mtime_ns
+            stat = path.stat()
         except OSError:
             continue
-        urls[name] = f"/sounds/{path.name}?v={changed}"
+        urls[name] = f"/sounds/{path.name}?v={stat.st_mtime_ns}-{stat.st_size}"
     return urls
