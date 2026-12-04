@@ -3,6 +3,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Ball trails on shot replays: each ball that rolls draws its path behind it as the replay plays, white for
+  the cue ball and orange for the others. Balls that stay put get none. `--no-trails` turns them off.
 - Sound effects and animations on the table screen (#33). A ball drops past the score after a pot (in its
   colour in snooker), the score counts up, the player's box flashes red after a foul, the player now at the
   table lights up green, the picture fades in when a replay starts, and the winner's name grows in. A sound

@@ -4,7 +4,7 @@ The page (`static/screen.html`) asks `/api/status` several times a second and de
 come from `/stream/<feed>/<view>`: an MJPEG stream, which a browser shows in a plain `<img>` and keeps
 updating. The buffers already hold JPEG frames, so they are sent as they are. The views are `live`, `replay`
 (the fixed delay of stage 1) and `shot` (the shot being replayed, see `shot_replay.py`, in step on every
-camera).
+camera, with the balls' trails drawn on the table camera's).
 
 The phone remote is `/` (`static/remote.html`). It sends commands to `/api/command` and waits for changes on
 `/api/table?after=<version>&settings=<count>`, which answers as soon as the state's version or its settings
@@ -98,9 +98,35 @@ def pick_item(feed: StreamFeed, view: str, now: float, shot_time: float | None =
     return live if old is None else old
 
 
+def shot_with_trails(
+    feed: StreamFeed, shots: ShotReplay, clock: Callable[[], float]
+) -> tuple[Callable[[], Item | None], Callable[[Item], Item]]:
+    """`next_item` and `finish` for `mjpeg`: the table camera's `shot` view (see `pick_item`) with the balls'
+    trails drawn on it. `next_item` remembers which moment of the replay the picture it picked shows, and
+    `finish` draws the trails up to that moment, so picture and trails always match. The live picture shown
+    when no shot is replayed, or when its pictures are no longer kept, gets no trails."""
+    shown: list[tuple[float, float] | None] = [None]
+
+    def next_item() -> Item | None:
+        live = feed.live_item()
+        moment = shots.moment(clock())
+        old = None if live is None or moment is None else feed.item_at(moment[1])
+        shown[0] = None if old is None else moment
+        return live if old is None else old
+
+    def finish(item: Item) -> Item:
+        return shots.with_trails(item, shown[0])
+
+    return next_item, finish
+
+
 def mjpeg_part(jpeg: bytes) -> bytes:
     head = f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n"
     return head.encode() + jpeg + b"\r\n"
+
+
+def finished_jpeg(item: Item, finish: Callable[[Item], Item], jpeg_quality: int) -> bytes:
+    return as_jpeg(finish(item), jpeg_quality)
 
 
 async def mjpeg(
@@ -108,14 +134,22 @@ async def mjpeg(
     interval: float,
     jpeg_quality: int = 85,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    finish: Callable[[Item], Item] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Endless MJPEG stream: every `interval` seconds, send the current frame if it is a new one."""
+    """Endless MJPEG stream: every `interval` seconds, send the current frame if it is a new one.
+
+    `finish` changes each frame before it is sent (the trails on a shot replay). It is called with the frame
+    `next_item` has just given, before `next_item` is called again. It decodes and encodes a picture, so it
+    runs on a worker thread, where it does not hold up the other streams."""
     last: Item | None = None
     while True:
         item = next_item()
         if item is not None and item is not last:
             last = item
-            yield mjpeg_part(as_jpeg(item, jpeg_quality))
+            if finish is None:
+                yield mjpeg_part(as_jpeg(item, jpeg_quality))
+            else:
+                yield mjpeg_part(await asyncio.to_thread(finished_jpeg, item, finish, jpeg_quality))
         await sleep(interval)
 
 
@@ -285,7 +319,10 @@ def create_app(
             now = clock()
             return pick_item(feed, view, now, shots.frame_time(now))
 
-        frames = mjpeg(next_item, interval, jpeg_quality)
+        finish = None
+        if feed is table and view == "shot" and shots.trails is not None:
+            next_item, finish = shot_with_trails(feed, shots, clock)
+        frames = mjpeg(next_item, interval, jpeg_quality, finish=finish)
         return StreamingResponse(
             frames, media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}", headers=NO_CACHE
         )

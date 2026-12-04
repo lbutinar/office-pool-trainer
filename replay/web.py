@@ -78,6 +78,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "network, found by itself)",
     )
     add_shot_options(p)
+    p.add_argument(
+        "--no-trails",
+        action="store_true",
+        help="don't draw the balls' trails on shot replays (they cost the table PC some work during one)",
+    )
     args = p.parse_args(argv)
     check_camera_options(p, args)
     check_shot_options(p, args)
@@ -129,7 +134,7 @@ def main() -> None:
     args = parse_args()
     setup_logging(args.log_file)
     shot, clip = shot_settings(args)
-    shots = ShotReplay(ShotDetector(shot), clip, history=args.history)
+    shots = ShotReplay(ShotDetector(shot), clip, history=args.history, trails=not args.no_trails)
     table, stroke = make_feeds(args, history=args.history, on_table_frame=shots.on_frame)
     store = Store(Path(args.data) / DB_NAME)
     games = Table(store, shots)

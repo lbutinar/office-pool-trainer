@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from shot_replay import ShotReplay
 from shots import Shot
 from store import Store
 from web import ANY_HOST, parse_args, remote_url
-from webapp import create_app, mjpeg, mjpeg_part, pick_item
+from webapp import create_app, mjpeg, mjpeg_part, pick_item, shot_with_trails
 
 
 class FakeFeed:
@@ -75,6 +76,26 @@ def test_mjpeg_sends_each_new_frame_once():
         return [await anext(stream), await anext(stream)]
 
     assert asyncio.run(first_two()) == [mjpeg_part(a), mjpeg_part(b)]
+
+
+def test_mjpeg_finishes_each_new_frame_on_a_worker_thread():
+    a, b = b"jpeg-a", b"jpeg-b"
+    items = iter([a, a, b])
+    threads = []
+
+    def finish(item: bytes) -> bytes:
+        threads.append(threading.get_ident())
+        return item.upper()
+
+    async def no_wait(_: float) -> None:
+        pass
+
+    async def first_two():
+        stream = mjpeg(lambda: next(items, b), 0.01, sleep=no_wait, finish=finish)
+        return [await anext(stream), await anext(stream)]
+
+    assert asyncio.run(first_two()) == [mjpeg_part(b"JPEG-A"), mjpeg_part(b"JPEG-B")]
+    assert len(threads) == 2 and threading.get_ident() not in threads
 
 
 def test_mjpeg_part_format():
@@ -154,6 +175,32 @@ def test_shot_replay_status_skip_and_replay_last(feeds):
         assert client.get("/api/status").json()["shots"]["replay"]["position"] == 0.0
 
 
+class TrailShots:
+    """Stands in for ShotReplay: replays the clip from 9.0, at 9.5 now; draws trails as (picture, moment)."""
+
+    def __init__(self) -> None:
+        self.replaying = True
+
+    def moment(self, now: float):
+        return (9.0, 9.5) if self.replaying else None
+
+    def with_trails(self, item, moment):
+        return item, moment
+
+
+def test_trails_go_only_on_replayed_pictures_of_the_moment_they_show():
+    feed, shots = FakeFeed("table"), TrailShots()
+    next_item, finish = shot_with_trails(feed, shots, lambda: 20.0)
+    assert next_item() is None  # no signal
+    feed.live, feed.history = b"live", {9.5: b"old"}
+    assert finish(next_item()) == (b"old", (9.0, 9.5))
+    feed.history = {}  # the replayed moment is no longer kept: live, without trails
+    assert finish(next_item()) == (b"live", None)
+    shots.replaying = False
+    feed.history = {9.5: b"old"}
+    assert finish(next_item()) == (b"live", None)
+
+
 def test_shot_stream_sends_the_replayed_moment_of_each_camera(feeds):
     table, stroke = feeds
     clock = Clock()
@@ -189,8 +236,12 @@ def test_web_args():
     assert args.sounds == str(Path(args.data) / "sounds")
     assert parse_args(["--data", "d", "--sounds", "s"]).sounds == "s"
     assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 6, 20)
-    args = parse_args(["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0"])
+    assert not args.no_trails
+    args = parse_args(
+        ["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0", "--no-trails"]
+    )
     assert (args.shot_move, args.cloth_hue, args.ball_edge, args.replay_before) == (0.3, 8, 0.0, 0.0)
+    assert args.no_trails
     shot, clip = shot_settings(args)
     assert (shot.move, shot.cloth_hue, shot.edge, clip.before) == (0.3, 8, 0.0, 0.0)
 
