@@ -7,7 +7,11 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   app finds on it, each drawn as the ball of the game it is taken for (by its colour, and for pool whether it
   is striped), big enough to read the numbers, with the balls not found in a tray under the table. Updated
   twice a second, from `/api/layout`. The game is the one on the remote, else the last one, else `--game`.
-- The kinds of game and the balls of each are in one place, `replay/game_kinds.py`.
+- The kinds of game are in one place, `replay/game_kinds.py`: the balls of each and how it is scored (points
+  or balls, the foul penalties, the remote's ball buttons, "break" or "run"). The remote, the screen and the
+  database read them from there, so a new kind of game is one entry in that file. Nothing looks different.
+  The database is changed once on the first start (migration 0004): it no longer lists the kinds of game and
+  ball names itself, and keeps every game.
 - Ball trails on shot replays: each ball that rolls draws its path behind it as the replay plays, white for
   the cue ball and orange for the others. Balls that stay put get none. `--no-trails` turns them off.
 - Sound effects and animations on the table screen (#33). A ball drops past the score after a pot (in its

@@ -266,7 +266,12 @@ const FOUL_KINDS = [
   ["double_hit", "Double hit"],
   ["other", "Other"],
 ];
-const PENALTIES = [4, 5, 6, 7];
+
+// What differs between kinds of game (game_kinds.py): whether a pot names its ball, the foul penalties and
+// what a run is called.
+function rules(game) {
+  return view.rules?.[game.kind] || { points: false, penalties: [], run: "run", balls: [] };
+}
 
 function tapText(tap, game) {
   if (tap.action === "swap") return `Table handed to ${tap.name}`;
@@ -282,7 +287,7 @@ function scoreBoard(game) {
   const side = (p, i) => {
     const s = score.players[i];
     const atTable = score.turn === p.id;
-    const run = `${game.kind === "snooker" ? "break" : "run"} ${score.run}`;
+    const run = `${rules(game).run} ${score.run}`;
     const meta = [atTable ? (score.run ? `at the table · ${run}` : "at the table") : null];
     if (s.fouls) meta.push(`${s.fouls} foul${s.fouls === 1 ? "" : "s"}`);
     return el(
@@ -297,20 +302,20 @@ function scoreBoard(game) {
 }
 
 function scoreButtons(game) {
-  const snooker = game.kind === "snooker";
+  const balls = rules(game).balls;
   const columns = el("div", { className: "columns" });
   for (const p of game.players) {
     const column = el("div", { className: `column${game.score.turn === p.id ? " turn" : ""}` });
     column.append(el("h2", { textContent: p.name }));
-    if (snooker) {
-      const balls = el("div", { className: "balls" });
-      for (const { ball, points, colour } of view.snooker_balls) {
+    if (balls.length) {
+      const row = el("div", { className: "balls" });
+      for (const { ball, points, colour } of balls) {
         const b = button(String(points), () => send("pot", { player: p.id, ball }), { cls: `ball ${ball}` });
         b.style.setProperty("--ball", colour);
         b.setAttribute("aria-label", `${p.name} potted the ${ball}`);
-        balls.append(b);
+        row.append(b);
       }
-      column.append(balls);
+      column.append(row);
     } else {
       column.append(button("Potted", () => send("pot", { player: p.id }), { cls: "pot" }));
     }
@@ -320,7 +325,7 @@ function scoreButtons(game) {
   return columns;
 }
 
-// The second tap on a foul: its kind, and in snooker its penalty. Shown while the foul is the last tap.
+// The second tap on a foul: its kind, and its penalty in a kind with penalties (snooker). Shown while the foul is the last tap.
 function foulDetail(game, tap) {
   const box = el("div", { className: "detail" });
   box.append(el("h2", { textContent: `Foul by ${tap.name} · what kind?` }));
@@ -331,9 +336,9 @@ function foulDetail(game, tap) {
     kinds.append(b);
   }
   box.append(kinds);
-  if (game.kind === "snooker") {
+  if (rules(game).penalties.length) {
     const penalties = el("div", { className: "chips" });
-    for (const penalty of PENALTIES) {
+    for (const penalty of rules(game).penalties) {
       const b = button(`${penalty} points`, () => send("foul_detail", { tap: tap.id, penalty }));
       b.setAttribute("aria-pressed", String(tap.penalty === penalty));
       penalties.append(b);

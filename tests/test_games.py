@@ -6,8 +6,8 @@ import itertools
 from datetime import datetime
 
 import pytest
+from game_kinds import CUE_BALL, GAME_KINDS, BallType, GameKind
 from games import GAME_OVER_SECONDS, Table, start_of_day
-from score import SNOOKER_BALLS
 from shots import Shot
 from store import DB_NAME, Store
 
@@ -482,10 +482,59 @@ def test_a_foul_gets_its_kind_with_a_second_tap(table):
     assert not send(table, "foul_detail", tap=tap, kind="other")["ok"]
 
 
-def test_the_view_sends_the_snooker_balls_with_points_and_colour(table):
-    balls = table.view()["snooker_balls"]
-    assert [b["ball"] for b in balls] == list(SNOOKER_BALLS)  # in order: the remote's buttons
-    assert all(b["points"] == SNOOKER_BALLS[b["ball"]] and b["colour"].startswith("#") for b in balls)
+def test_the_view_sends_how_each_kind_is_scored(table):
+    rules = table.view()["rules"]
+    assert list(rules) == table.view()["kinds"] == ["8-ball", "9-ball", "snooker"]
+    assert rules["8-ball"] == {"points": False, "penalties": [], "run": "run", "balls": []}
+    snooker = rules["snooker"]
+    assert snooker["points"] and snooker["penalties"] == [4, 5, 6, 7] and snooker["run"] == "break"
+    # In order, the remote's buttons, with the colour to show them in.
+    assert [(b["ball"], b["points"]) for b in snooker["balls"]] == [
+        ("red", 1),
+        ("yellow", 2),
+        ("green", 3),
+        ("brown", 4),
+        ("blue", 5),
+        ("pink", 6),
+        ("black", 7),
+    ]
+    assert all(b["colour"].startswith("#") for b in snooker["balls"])
+
+
+def test_a_new_kind_of_game_is_one_entry_in_game_kinds(table, shots, monkeypatch):
+    # Nothing else knows the kinds by name: one more entry is offered, played, scored, stored and shown.
+    gold = BallType("gold", "#d4af37", points=5, count=2, shown="#e0b000")
+    kind = GameKind("bar", (CUE_BALL, gold, BallType("grey", "#888888", points=1)), True, (2, 3), "streak")
+    monkeypatch.setitem(GAME_KINDS, "bar", kind)
+    assert "bar" in table.view()["kinds"]
+    assert table.view()["rules"]["bar"] == {
+        "points": True,
+        "penalties": [2, 3],
+        "run": "streak",
+        "balls": [
+            {"ball": "gold", "points": 5, "colour": "#e0b000"},
+            {"ball": "grey", "points": 1, "colour": "#888888"},
+        ],
+    }
+    ana, bor = start(table, "Ana", "Bor", kind="bar")
+    assert table.view()["game"]["kind"] == "bar"
+    assert send(table, "pot", player=ana) == {"ok": False, "error": "Which ball?"}
+    assert not send(table, "pot", player=ana, ball="red")["ok"]  # not a ball of this kind
+    ok(send(table, "pot", player=ana, ball="gold"))
+    ok(send(table, "pot", player=ana, ball="grey"))
+    assert scores(table) == [6, 0] and score(table)["run"] == 6  # points, not balls
+    ok(send(table, "foul", player=ana))  # the first penalty by default
+    assert scores(table) == [6, 2]
+    tap = score(table)["last_tap"]["id"]
+    ok(send(table, "foul_detail", tap=tap, penalty=3))
+    assert scores(table) == [6, 3]
+    assert send(table, "foul_detail", tap=tap, penalty=4) == {
+        "ok": False,
+        "error": "A foul gives 2 to 3 points.",
+    }
+    ok(send(table, "end", winner=ana))
+    last = table.view()["last"]
+    assert last["kind"] == "bar" and last["score"]["leader"] == ana
 
 
 def test_snooker_scores_points_by_ball_and_penalty(table):

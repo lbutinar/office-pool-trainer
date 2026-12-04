@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from game_kinds import GAME_KINDS
+
 MIGRATIONS = Path(__file__).parent / "migrations"
 DB_NAME = "pool-trainer.sqlite3"
 NAME_LONGEST = 30
@@ -217,6 +219,8 @@ class Store:
         )  # fmt: skip
 
     def start_game(self, kind: str, player1: int, player2: int, breaker: int, now: float) -> Game:
+        if kind not in GAME_KINDS:  # the database keeps any kind (0004); the kinds are in game_kinds.py
+            raise ValueError(f"Unknown kind of game: {kind}")
         cursor = self._run(
             "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at) VALUES (?, ?, ?, ?, ?)",
             (kind, player1, player2, breaker, now),

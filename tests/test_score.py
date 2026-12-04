@@ -2,7 +2,7 @@
 
 import itertools
 
-from score import SNOOKER_BALLS, SNOOKER_COLOURS, score
+from score import score
 from store import Game, Tap
 
 ANA, BOR = 1, 2
@@ -28,7 +28,7 @@ def test_the_breaker_starts_at_the_table():
     s = score(POOL, [], [])
     assert (s.turn, s.run, s.shots, s.last_tap) == (ANA, 0, 0, None)
     assert [(x.player, x.balls, x.fouls) for x in s.sides] == [(ANA, 0, 0), (BOR, 0, 0)]
-    assert s.leader(snooker=False) is None
+    assert s.leader(points=False) is None
 
 
 def test_a_pot_keeps_the_table():
@@ -77,7 +77,7 @@ def test_runs_last_while_a_player_keeps_the_table():
     s = score(POOL, [10, 20, 30, 40, 50], taps)  # Ana pots in 1-3, misses 4; Bor pots in 5
     assert (s.turn, s.run) == (BOR, 1)
     assert s.side(ANA).best_run == 3 and s.side(BOR).best_run == 1
-    assert s.leader(snooker=False) == ANA
+    assert s.leader(points=False) == ANA
 
 
 def test_two_balls_in_one_shot_both_count():
@@ -92,15 +92,9 @@ def test_snooker_points_breaks_and_penalties():
     assert s.side(BOR).points == 5  # the foul's penalty goes to the opponent
     assert s.side(ANA).foul_kinds == {"wrong_ball": 1}
     assert (s.turn, s.run) == (BOR, 0)
-    assert s.leader(snooker=True) == ANA
+    assert s.leader(points=True) == ANA
 
 
 def test_the_last_tap_is_the_newest():
     taps = [pot(ANA, 12), foul(BOR, 14)]
     assert score(POOL, [10], list(reversed(taps))).last_tap == taps[1]
-
-
-def test_every_snooker_ball_has_a_colour_to_show():
-    # The balls come from game_kinds.py, the colours the remote and strip show from SNOOKER_COLOURS: a ball
-    # added to one and not the other would break every /api/status and /api/table.
-    assert set(SNOOKER_COLOURS) == set(SNOOKER_BALLS)

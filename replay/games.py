@@ -47,8 +47,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol
 
-from game_kinds import KINDS
-from score import FOUL_KINDS, SNOOKER_BALLS, SNOOKER_COLOURS, SNOOKER_PENALTIES, Score, score
+from game_kinds import GAME_KINDS, KINDS, GameKind, game_kind
+from score import FOUL_KINDS, Score, score
 from shots import Shot
 from store import Game, Store, Tap
 
@@ -108,8 +108,8 @@ class Table:
         clock: Callable[[], float] = time.time,
         default_kind: str = KINDS[0],
     ):
-        if default_kind not in KINDS:
-            raise ValueError(f"unknown kind of game {default_kind!r}, not one of {', '.join(KINDS)}")
+        if default_kind not in GAME_KINDS:
+            raise ValueError(f"unknown kind of game {default_kind!r}, not one of {', '.join(GAME_KINDS)}")
         self._default_kind = default_kind  # before the first game
         self._store = store
         self._shots = shots
@@ -249,7 +249,7 @@ class Table:
             self._state = _State("idle")
         elif action == "kind":
             kind = c.get("kind")
-            if kind not in KINDS:
+            if kind not in GAME_KINDS:
                 raise Refused("Unknown game.")
             self._state = replace(s, setup=replace(setup, kind=kind))
         elif action == "pick":
@@ -279,20 +279,20 @@ class Table:
 
     def _score_command(self, action: str, c: dict, now: float) -> bool:
         g = self._state.game
-        snooker = g.kind == "snooker"
+        rules = game_kind(g.kind)
         if action == "pot":
             player = self._player_in(c.get("player"), g.players)
-            if not snooker:
+            if not rules.pot_balls:  # every pot is one ball (pool)
                 self._store.add_tap(g.id, "pot", player, now, points=1)
                 return True
-            ball = c.get("ball")
-            if ball not in SNOOKER_BALLS:
+            ball = rules.pot_ball(c.get("ball"))
+            if ball is None:
                 raise Refused("Which ball?")
-            self._store.add_tap(g.id, "pot", player, now, points=SNOOKER_BALLS[ball], ball=ball)
+            self._store.add_tap(g.id, "pot", player, now, points=ball.points, ball=ball.name)
         elif action == "foul":
             player = self._player_in(c.get("player"), g.players)
             kind = self._foul_kind(c.get("kind"))
-            penalty = self._penalty(c.get("penalty", SNOOKER_PENALTIES[0])) if snooker else 0
+            penalty = self._penalty(rules, c.get("penalty", rules.penalties[0])) if rules.penalties else 0
             self._store.add_tap(g.id, "foul", player, now, points=penalty, foul_kind=kind)
         elif action == "foul_detail":
             tap = self._tap_in(g, c.get("tap"))
@@ -301,7 +301,7 @@ class Table:
             if tap.undone_at is not None:
                 raise Refused("That foul was taken back.")
             kind = self._foul_kind(c["kind"]) if "kind" in c else tap.foul_kind
-            penalty = self._penalty(c["penalty"]) if snooker and "penalty" in c else tap.points
+            penalty = self._penalty(rules, c["penalty"]) if rules.penalties and "penalty" in c else tap.points
             if (kind, penalty) == (tap.foul_kind, tap.points):
                 return False
             self._store.set_foul(tap.id, kind, penalty)
@@ -321,9 +321,9 @@ class Table:
         return kind  # type: ignore[return-value]
 
     @staticmethod
-    def _penalty(penalty: object) -> int:
-        if type(penalty) is not int or penalty not in SNOOKER_PENALTIES:
-            raise Refused("A foul gives 4 to 7 points.")
+    def _penalty(rules: GameKind, penalty: object) -> int:
+        if type(penalty) is not int or penalty not in rules.penalties:
+            raise Refused(f"A foul gives {min(rules.penalties)} to {max(rules.penalties)} points.")
         return penalty
 
     def _tap_in(self, game: Game, tap_id: object) -> Tap:
@@ -407,12 +407,9 @@ class Table:
                 "version": self._version,
                 "settings": self._settings,
                 "state": s.name,
-                "kinds": list(KINDS),
-                # The snooker balls in order, with points and colour: the remote's buttons, the screen's pots.
-                "snooker_balls": [
-                    {"ball": ball, "points": points, "colour": SNOOKER_COLOURS[ball]}
-                    for ball, points in SNOOKER_BALLS.items()
-                ],
+                "kinds": list(GAME_KINDS),
+                # How each kind is scored (game_kinds.py): the remote's buttons, the screen's wording.
+                "rules": {name: kind.rules() for name, kind in GAME_KINDS.items()},
                 "players": [{"id": p.id, "name": p.name} for p in players],
                 "setup": None,
                 "game": None,
@@ -454,15 +451,16 @@ class Table:
         }
 
     def _score_view(self, g: Game, names: dict[int, str]) -> dict:
-        """The score in the order of the game's players: `score` is balls potted, or points in snooker."""
+        """The score in the order of the game's players: `score` is balls potted, or points for a kind scored
+        in points (snooker)."""
         s = self._score(g)
-        snooker = g.kind == "snooker"
+        rules = game_kind(g.kind)
         tap = s.last_tap
         return {
             "players": [
                 {
                     "id": side.player,
-                    "score": side.points if snooker else side.balls,
+                    "score": side.points if rules.points else side.balls,
                     "balls": side.balls,
                     "fouls": side.fouls,
                     "foul_kinds": side.foul_kinds,
@@ -473,7 +471,7 @@ class Table:
             "turn": s.turn,
             "run": s.run,
             "shots": s.shots,
-            "leader": s.leader(snooker),
+            "leader": s.leader(rules.points),
             "last_tap": None
             if tap is None
             else {
@@ -483,6 +481,6 @@ class Table:
                 "name": names.get(tap.player, "?"),
                 "ball": tap.ball,
                 "kind": tap.foul_kind,
-                "penalty": tap.points if snooker and tap.action == "foul" else None,
+                "penalty": tap.points if rules.penalties and tap.action == "foul" else None,
             },
         }

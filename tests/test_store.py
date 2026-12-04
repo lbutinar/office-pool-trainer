@@ -1,3 +1,4 @@
+import shutil
 import sqlite3
 
 import pytest
@@ -41,6 +42,43 @@ def test_migrations_must_be_numbered_without_gaps(tmp_path):
     (tmp_path / "0003-c.sql").write_text("", encoding="utf-8")
     with pytest.raises(RuntimeError, match="0002"):
         migrations(tmp_path)
+
+
+def test_a_database_from_before_any_kind_of_game_keeps_its_games(tmp_path):
+    # 0004 makes games, taps and shots again without the kinds and balls in their CHECK rules.
+    old = tmp_path / "old"
+    old.mkdir()
+    for path in migrations()[:3]:
+        shutil.copy(path, old)
+    store = Store(tmp_path / DB_NAME, old)
+    ana, bor = (store.add_player(n, now=0.0).id for n in ("Ana", "Bor"))
+    pool = store.start_game("8-ball", ana, bor, ana, now=1.0)
+    store.add_tap(pool.id, "pot", ana, now=2.0)
+    store.add_shot(pool.id, 1.5, 2.5)
+    ended = store.end_game(pool.id, ana, now=3.0)
+    snooker = store.start_game("snooker", ana, bor, bor, now=4.0)
+    store.add_tap(snooker.id, "pot", bor, now=5.0, points=7, ball="black")
+    store.add_tap(snooker.id, "foul", bor, now=6.0, points=4, foul_kind="other")
+    store.close()
+
+    store = Store(tmp_path / DB_NAME)
+    assert store.version == len(migrations())
+    assert store.game(pool.id) == ended and store.game(snooker.id) == snooker
+    taps = [(t.action, t.points, t.ball) for t in store.taps(snooker.id)]
+    assert taps == [("pot", 7, "black"), ("foul", 4, None)]
+    assert store.shot_starts(pool.id) == [1.5]
+    # A ball and a kind of game the old rules didn't know are kept; the other rules still hold.
+    store._db.execute(
+        "INSERT INTO games (kind, player1_id, player2_id, breaker_id, started_at) VALUES ('x', ?, ?, ?, 7)",
+        (ana, bor, ana),
+    )
+    store.add_tap(snooker.id, "pot", bor, now=8.0, points=9, ball="gold")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.add_tap(snooker.id, "pot", bor, now=9.0, points=-1)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.add_tap(999, "pot", bor, now=9.0)
+    assert store._db.execute("PRAGMA foreign_key_check").fetchall() == []
+    store.close()
 
 
 def test_a_newer_database_is_not_opened_by_an_older_app(tmp_path):
@@ -96,7 +134,7 @@ def test_the_database_refuses_impossible_games(store):
     ana, bor = (store.add_player(n, now=0.0).id for n in ("Ana", "Bor"))
     with pytest.raises(sqlite3.IntegrityError):
         store.start_game("8-ball", ana, ana, ana, now=1.0)
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(ValueError, match="darts"):
         store.start_game("darts", ana, bor, ana, now=1.0)
     with pytest.raises(sqlite3.IntegrityError):
         store.start_game("8-ball", ana, 999, ana, now=1.0)

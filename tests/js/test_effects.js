@@ -18,6 +18,7 @@ const SNOOKER_BALLS = [
 function game({ id = 7, scores = [0, 0], turn = ANA, tap = null } = {}) {
   return {
     id,
+    kind: "snooker",
     players: [
       { id: ANA, name: "Ana" },
       { id: BOR, name: "Bor" },
@@ -47,7 +48,7 @@ function status({ started = "run-1", replay = null, playing = null, last = null,
       last,
       game_over: gameOver,
       sound,
-      snooker_balls: SNOOKER_BALLS,
+      rules: { snooker: { points: true, penalties: [4, 5, 6, 7], run: "break", balls: SNOOKER_BALLS } },
     },
   };
 }
