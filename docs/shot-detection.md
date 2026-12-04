@@ -13,18 +13,42 @@ it was replaced by this one.
 ## How it works
 1. Every table camera frame is shrunk to a small picture (`--shot-width`, 520 pixels wide).
 2. **Cloth:** the cloth's colour is taken from the middle of the picture (its hue, the median of the centre).
-   Every pixel within `--cloth-hue` (5 of 179) of that hue and at least `--cloth-shadow` (0.35) as bright
+   Every pixel within `--cloth-hue` (12 of 179) of that hue and at least `--cloth-shadow` (0.35) as bright
    as the middle, so cloth in a shadow still counts, is cloth. The largest patch of cloth is the table;
-   everything outside it (rails, floor, people around the table) is ignored.
-3. **Balls** are the round holes in the cloth: patches that are not cloth colour, as wide as a ball
-   (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the cloth's width), about as tall as wide and mostly
-   filled. A ball's centre must be at least `--ball-edge` (2 % of the cloth's width) from the cloth's edge,
-   so the cushions and pockets don't count. A cue or an arm over the cloth is long and thin, so it is not a
+   everything outside it (rails, floor, people around the table) is ignored. The hue allows a lot, because
+   the cloth is not the same colour all over: on 4 December 2026 the lamp and the camera's exposure made the
+   left third of the cloth 4 to 6 hue steps off the middle, and with 5 that third was taken for not cloth.
+   So something of a similar blue touching the cloth (jeans or a shirt against the rail, a blue mat) can join
+   the largest patch. The table is therefore cut to the box it usually fills: the median of each side of its
+   outline over the last minute (`TABLE_MEMORY`, every 0.5 s), grown by `--ball-edge`. Someone leaning on the
+   table for a while doesn't move that box. If the camera is moved, the box follows within half a minute; after
+   a gap in the camera's picture it is taken afresh.
+3. **Balls** stand out from the cloth around them: every pixel is compared with the typical colour (the
+   median) of a square `--ball-surround` wide (6 % of the picture's width, several balls wide) around it,
+   and those at least `--ball-contrast` (35, a CIELAB distance) from it are not cloth. Outside the table
+   counts as the cloth's average colour here, so the cloth along a cushion or a pocket, whose square is half
+   rail, does not stand out. So a part of the cloth
+   that is brighter, darker or a different shade than the middle still counts as cloth, and a ball on it
+   still stands out. Balls are the patches of such pixels as wide as a ball
+   (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the cloth's width), round or oval and mostly filled.
+   `--straighten` stretches the picture towards its edges, so a ball near a cushion looks like an oval up to
+   about 1.8 times as wide as tall; `--ball-aspect` (2.2) is the most a ball may be. A ball's centre must be
+   at least `--ball-edge` (2 % of the cloth's width) from the cloth's edge, so the cushions and pockets don't
+   count. A cue or an arm over the cloth is long and thin, so it is not a
    ball; a hand covering a ball hides it, which is not movement either.
 4. **Moving:** every ball is paired with the nearest ball in the previous frame and in the frame
    `--shot-gap` earlier (0.3 s), when each is the other's nearest. A ball has moved if its centre moved at
    least `--shot-move` ball widths (0.15) and at most 2 ball widths in one frame (a bigger jump is two
    different balls). The comparison over 0.3 s catches a ball that creeps slowly.
+   A still ball can be found a few pixels off from frame to frame, for example when a shadow beside it near a
+   cushion counts as cloth in one frame and not in the next; at the table that made shots out of nothing
+   (#38). Such a ball jumps back and forth between the same few spots, while a rolling ball leaves its spots
+   behind. So a ball has moved only if it is also `--shot-move` ball widths from every spot a still ball was
+   found on in the `--shot-jitter` seconds (1 s) before the frame 0.3 s earlier. Only still balls' spots
+   count, so a ball rolling slowly along the line another ball has just rolled along (a follow shot) still
+   moves. After a start or a gap in the camera picture nothing counts as moving until there are 1.3 s of
+   frames. A ball that rolls straight back over its own path, off a cushion, is not seen moving for a moment,
+   far less than `--shot-still`.
 5. A **shot** starts when the first ball moves and ends when no ball has moved for `--shot-still` (1.5 s).
    Movement shorter than `--shot-shortest` (0.5 s, a nudge) or longer than `--shot-longest` (20 s,
    racking) is not a shot.
@@ -51,10 +75,12 @@ to half a second (under an arm, two balls touching) carries on with its track. O
 new track. A ball gets a trail once it has rolled a ball's width, so balls that stay put and the jitter of
 finding them get none.
 
-The cue ball is the whitest ball that rolled (bright and without colour, measured on every frame), as long as
-it is about as white as the whitest ball on the table, still ones included. So when the white ball was not
+The cue ball is the ball that rolled first of those about as white as the whitest ball on the table, still
+ones included (whiteness is bright and without colour, measured on every frame). The cue ball is hit before
+the balls it hits, and under a bright lamp a pale ball can look as white as it. When the white ball was not
 found while it rolled, a mostly white stripe does not get its trail. A second track about as white that never
-was on the table at the same time as the first is the cue ball too, lost for a moment.
+was on the table at the same time as the first is the cue ball too, lost for a moment. This is decided once
+per replay, on the whole clip, so the cue ball's trail stays white from start to end (#44).
 
 The trails are drawn only on the table camera's pictures of the replay itself: not on the stroke camera, and
 not on the live picture shown when a shot's pictures are no longer kept. That costs about 20 ms per 1080p frame
@@ -100,14 +126,14 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
   shows which ones on the running app: it draws only the balls that are found, and the cloth as found, and
   puts the balls of the game that were not found in a tray under the table. Balls that touch are found as one
   patch, which is not a ball, so a rack shows up empty until the balls are apart. Near a cushion: lower
-  `--ball-edge`. Balls of a colour close to the cloth's: lower `--cloth-hue`. A different camera height
+  `--ball-edge`. Balls of a colour close to the cloth's: lower `--ball-contrast`. A different camera height
   changes the ball size: adjust `--ball-min` and `--ball-max`.
 - **A ball with the wrong number, or a "?", on the virtual table:** the balls are told apart by colour and by
   how much of them is white (`replay/layout.py`), against the usual colours of a set (`replay/game_kinds.py`).
   The camera sees colours a little differently; if a ball is often taken for another, adjust its colour in
   `game_kinds.py` to the one the camera sees (`/api/layout` gives each ball's measured `colour`).
 - **Replays of nothing (no ball moved):** something on the cloth edge or a shadow is found as a ball and
-  jitters. Raise `--ball-edge` or `--shot-move`, or lower `--cloth-shadow`.
+  jitters. Raise `--ball-contrast`, `--shot-jitter` (if it jitters slowly) or `--ball-edge`.
 - **Shots missing, or ending while a ball still creeps:** lower `--shot-move`, or raise `--shot-gap`.
 - **Two shots merged into one:** lower `--shot-still`.
 - **One shot cut in two (a slow ball that nearly stopped):** raise `--shot-still`.

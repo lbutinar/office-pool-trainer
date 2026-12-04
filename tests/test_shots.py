@@ -20,11 +20,14 @@ RAIL = (25, 25, 30)
 FLOOR = (90, 140, 190)
 SKIN = (120, 150, 210)
 CUE = (60, 110, 160)
+JEANS = hsv_colour(104, 120, 205)  # close enough to the cloth's hue to count as cloth
 WHITE, RED, BLUE = (240, 240, 240), (40, 60, 220), hsv_colour(103, 157, 115)
 LEFT, RIGHT, TOP, BOTTOM = 30, 490, 40, 330  # the cloth, inside the cushions
 
 
-def table(balls=(), arm=None, cue=None, shadow=None, person=None, noise=0.0, rng=None) -> np.ndarray:
+def table(
+    balls=(), arm=None, cue=None, shadow=None, person=None, noise=0.0, rng=None, jeans=None
+) -> np.ndarray:
     """The table from above. `balls` are (x, y, colour); the others are drawn over it when given."""
     frame = np.full((H, W, 3), FLOOR, np.uint8)
     if person is not None:  # someone walking past, on the floor beside the table
@@ -35,6 +38,9 @@ def table(balls=(), arm=None, cue=None, shadow=None, person=None, noise=0.0, rng
     for px in (LEFT - 4, W // 2, RIGHT + 4):
         for py in (TOP - 4, BOTTOM + 4):
             cv2.circle(frame, (px, py), 14, (10, 10, 10), -1)  # pockets
+    if jeans is not None:  # someone in jeans leaning on the rail at the bottom, a white button at `jeans`
+        cv2.rectangle(frame, (200, BOTTOM + 8), (320, H), JEANS, -1)
+        cv2.circle(frame, (round(jeans), 354), 6, WHITE, -1, cv2.LINE_AA)
     if shadow is not None:  # a player's shadow sliding over the cloth
         cv2.ellipse(frame, (round(shadow), 200), (60, 35), 0, 0, 360, SHADOW, -1)
     for x, y, colour in balls:
@@ -93,9 +99,35 @@ def test_finds_every_ball_blue_on_blue_included():
     assert 10 <= balls.width <= 14
 
 
+def test_balls_stretched_into_ovals_are_found():
+    # --straighten stretches balls near the cushions: at the table up to 16 x 9 pixels on this picture (#38).
+    frame = table(STILL_BALLS)
+    for x, y in ((80, 150), (440, 300)):
+        cv2.ellipse(frame, (x, y), (8, 4), 0, 0, 360, WHITE, -1, cv2.LINE_AA)
+    found = sorted((round(x), round(y)) for x, y in find_balls(frame, ShotSettings()).centres)
+    assert found == [(80, 150), (150, 120), (350, 250), (420, 100), (440, 300)]
+
+
 def test_pockets_rails_people_and_arms_are_not_balls():
     frame = table(arm=200, cue=150, person=100, shadow=300)
     assert len(find_balls(frame, ShotSettings())) == 0
+
+
+def test_something_of_the_cloths_colour_touching_the_table_does_not_make_it_bigger():
+    frame = table(STILL_BALLS, jeans=260)
+    # Taken alone, the jeans join the cloth and the button on them looks like a ball.
+    assert (260, 354) in [(round(x), round(y)) for x, y in find_balls(frame, ShotSettings()).centres]
+    usual = find_balls(table(STILL_BALLS), ShotSettings()).cloth_box
+    found = sorted((round(x), round(y)) for x, y in find_balls(frame, ShotSettings(), usual).centres)
+    assert found == [(150, 120), (350, 250), (420, 100)]
+
+
+def test_someone_in_jeans_leaning_on_the_table_is_not_a_shot():
+    # Review of #45: the button moving with them would have been a ball rolling.
+    leaning = [table(STILL_BALLS, jeans=230 + 2 * i) for i in range(30)]
+    detector, found = run(still(3) + leaning + still(3))
+    assert found == []
+    assert detector.balls == 3
 
 
 def test_a_picture_without_cloth_has_no_balls():
@@ -118,11 +150,12 @@ def test_still_table_with_camera_noise_is_not_a_shot():
 
 
 def test_a_ball_that_rolls_and_stops_is_one_shot():
-    detector, found = run(still(1) + rolling(3) + stopped(3))
+    # 1.5 s still first: the detector needs --shot-gap + --shot-jitter (1.3 s) of pictures before it counts.
+    detector, found = run(still(1.5) + rolling(3) + stopped(3))
     assert len(found) == 1
     reported, shot = found[0]
-    assert shot.start == pytest.approx(1.0, abs=0.05)
-    assert shot.end == pytest.approx(4.0, abs=0.3)  # the ball crawls at the end
+    assert shot.start == pytest.approx(1.5, abs=0.05)
+    assert shot.end == pytest.approx(4.5, abs=0.3)  # the ball crawls at the end
     assert reported == pytest.approx(shot.end + 1.5, abs=0.05)
     assert detector.balls == 4
 
@@ -191,6 +224,61 @@ def test_a_gap_in_the_frames_drops_the_shot_under_way():
     for i, frame in enumerate(stopped(4)):  # the camera was away for 3 s and comes back with the ball still
         assert detector.update(5.0 + i / FPS, frame) is None
     assert not detector.moving
+
+
+def jittering(s: float, rng, red: list[float] | None = None):
+    """A white ball lying near the bottom cushion that the camera finds a few pixels off, back and forth, and
+    misses in some frames: a shadow on the cloth beside it, as measured at the table (#38). `red` gives a red
+    ball's x in each frame, rolling along y=200, while the white ball jitters."""
+    frames = []
+    for i in seconds(s):
+        balls = list(STILL_BALLS)
+        if red is not None:
+            balls.append((red[i], 200, RED))
+        if rng.random() < 0.6:
+            balls.append((200, 312 + rng.choice([0, 2, 3]), WHITE))
+        frames.append(table(balls))
+    return frames
+
+
+def test_a_ball_jittering_on_the_spot_is_not_a_shot():
+    detector, found = run(jittering(20, np.random.default_rng(2)))
+    assert found == [] and not detector.moving
+
+
+def test_a_jittering_ball_does_not_stretch_a_shot():
+    rng = np.random.default_rng(3)
+    rolls = [100 + 300 * (1 - (1 - i / 60) ** 2) for i in range(1, 61)]  # 2 s, slowing down to a stop
+    before, after = [100.0] * 60, [400.0] * 180
+    frames = jittering(2, rng, red=before) + jittering(2, rng, red=rolls) + jittering(6, rng, red=after)
+    _, found = run(frames)
+    assert len(found) == 1
+    assert found[0][1].duration == pytest.approx(2.0, abs=0.3)
+
+
+def test_a_ball_rolling_along_another_balls_path_still_counts_as_moving():
+    # A follow shot: the object ball rolls slowly (50 px/s, spots 1.7 px apart) from x 150 to 300 and stops;
+    # the cue ball rolls 1 s behind it along the same line, on to x 280. It passes over the object ball's
+    # spots of a second before, which are not a still ball's, so it keeps counting as moving (review of #45).
+    frames = []
+    for i in range(1, round(3.6 * FPS) + 1):
+        t = i / FPS
+        balls = [*STILL_BALLS, (150 + 50 * min(t, 3.0), 200, RED), (100 + 50 * t, 200, WHITE)]
+        frames.append(table(balls))
+    after = [table([*STILL_BALLS, (300, 200, RED), (280, 200, WHITE)]) for _ in seconds(3)]
+    before = [table([*STILL_BALLS, (150, 200, RED), (100, 200, WHITE)]) for _ in seconds(2)]
+    _, found = run(before + frames + after)
+    assert len(found) == 1
+    assert found[0][1].duration == pytest.approx(3.6, abs=0.3)
+
+
+def test_a_ball_rolling_straight_back_over_its_path_is_one_shot():
+    # Hit straight at the cushion: out at 300 px/s, then back the same way, slowing down to a stop.
+    out = [table([*STILL_BALLS, (100 + 10 * i, 200, WHITE)]) for i in range(1, 31)]
+    back = [table([*STILL_BALLS, (400 - 300 * (1 - (1 - i / 60) ** 2), 200, WHITE)]) for i in range(1, 61)]
+    _, found = run(stopped(1, x=100) + out + back + stopped(3, x=100))
+    assert len(found) == 1
+    assert found[0][1].duration == pytest.approx(3.0, abs=0.3)
 
 
 @pytest.mark.parametrize(("move", "found"), [(0.15, 1), (1.0, 0)])

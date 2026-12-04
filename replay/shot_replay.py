@@ -160,7 +160,9 @@ class ShotReplay:
         picture is not one of the replay), or before a ball rolls."""
         if moment is None or self.trails is None:
             return item
-        paths = self.trails.paths(*moment)
+        playback = self._playback
+        whole = playback.clip.end if playback is not None and playback.clip.start == moment[0] else None
+        paths = self.trails.paths(*moment, whole=whole)
         return self.trails.draw(decode(item), paths) if paths else item
 
     def status(self, now: float) -> dict:

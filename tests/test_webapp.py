@@ -273,14 +273,16 @@ def test_web_args():
     assert args.sounds == str(Path(args.data) / "sounds")
     assert parse_args(["--data", "d", "--sounds", "s"]).sounds == "s"
     assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 6, 20)
+    assert args.shot_jitter == 1.0
     assert not args.no_trails
     args = parse_args(
         ["--shot-move", "0.3", "--cloth-hue", "8", "--ball-edge", "0", "--replay-before", "0", "--no-trails"]
+        + ["--shot-jitter", "0"]
     )
     assert (args.shot_move, args.cloth_hue, args.ball_edge, args.replay_before) == (0.3, 8, 0.0, 0.0)
     assert args.no_trails
     shot, clip = shot_settings(args)
-    assert (shot.move, shot.cloth_hue, shot.edge, clip.before) == (0.3, 8, 0.0, 0.0)
+    assert (shot.move, shot.cloth_hue, shot.edge, shot.jitter, clip.before) == (0.3, 8, 0.0, 0.0, 0.0)
 
 
 @pytest.mark.parametrize(
@@ -288,10 +290,14 @@ def test_web_args():
     [
         ["--port", "0"],
         ["--shot-move", "0"],
+        ["--shot-jitter", "-1"],
         ["--cloth-hue", "100"],
         ["--cloth-shadow", "2"],
         ["--ball-min", "0.05", "--ball-max", "0.02"],
         ["--ball-edge", "0.6"],
+        ["--ball-aspect", "0.5"],
+        ["--ball-contrast", "0"],
+        ["--ball-surround", "0.9"],
         ["--shot-still", "0"],
         ["--shot-width", "8"],
         ["--replay-after", "-1"],

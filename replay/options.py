@@ -109,6 +109,12 @@ SHOT_OPTIONS = [
     ("--shot-longest", "longest", float, "longer ball movement is not a shot (racking), in seconds"),
     ("--shot-move", "move", float, "how far a ball must move to count, in ball widths"),
     ("--shot-gap", "gap", float, "seconds back to the older picture balls are also compared with"),
+    (
+        "--shot-jitter",
+        "jitter",
+        float,
+        "seconds before --shot-gap of spots a ball must have left to count as moving (0: off)",
+    ),
     ("--shot-width", "width", int, "width in pixels of the small picture the balls are found on"),
     ("--cloth-hue", "cloth_hue", int, "how far a hue (0-179) may be from the cloth's to count as cloth"),
     (
@@ -119,6 +125,24 @@ SHOT_OPTIONS = [
     ),
     ("--ball-min", "ball_min", float, "the smallest ball's width, as a share of the cloth's width"),
     ("--ball-max", "ball_max", float, "the largest ball's width, as a share of the cloth's width"),
+    (
+        "--ball-contrast",
+        "contrast",
+        float,
+        "how far a ball's colour must be from the cloth around it (CIELAB distance, 0-255 scale)",
+    ),
+    (
+        "--ball-surround",
+        "surround",
+        float,
+        "how far around a spot the cloth's colour is taken from, as a share of the picture's width",
+    ),
+    (
+        "--ball-aspect",
+        "aspect",
+        float,
+        "how many times wider than tall (or taller than wide) a ball may look",
+    ),
     (
         "--ball-edge",
         "edge",
@@ -172,6 +196,12 @@ def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> 
         p.error("--cloth-hue must be 0 to 90")
     if not 0 <= args.ball_edge < 0.5:
         p.error("--ball-edge must be 0 to 0.5")
+    if args.ball_aspect < 1:
+        p.error("--ball-aspect must be at least 1")
+    if args.ball_contrast <= 0:
+        p.error("--ball-contrast must be more than 0")
+    if not 0 < args.ball_surround <= 0.5:
+        p.error("--ball-surround must be more than 0 and at most 0.5")
     if not 0 <= args.cloth_shadow <= 1:
         p.error("--cloth-shadow must be 0 to 1")
     if not 0 < args.ball_min < args.ball_max <= 1:
@@ -179,7 +209,7 @@ def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> 
     for name in ("shot_still", "shot_gap", "shot_move", "replay_longest"):
         if getattr(args, name) <= 0:
             p.error(f"--{name.replace('_', '-')} must be more than 0")
-    for name in ("shot_shortest", "replay_before", "replay_after"):
+    for name in ("shot_shortest", "shot_jitter", "replay_before", "replay_after"):
         if getattr(args, name) < 0:
             p.error(f"--{name.replace('_', '-')} must not be negative")
     if args.shot_longest < args.shot_shortest:

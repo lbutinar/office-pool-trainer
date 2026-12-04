@@ -6,7 +6,7 @@ from shots import Balls, Shot, ShotDetector, ShotSettings, find_balls
 from sources import TestPatternSource
 from test_shot_replay import FakeTime
 from test_shots import FPS, RED, STILL_BALLS, WHITE, rolling, still, stopped, table
-from trails import CUE_COLOUR, OTHER_COLOUR, Trails, mark_cue_ball
+from trails import CUE_COLOUR, OTHER_COLOUR, Path, Trails, mark_cue_ball
 
 PICTURE = 520  # pixels: the width of the small picture the balls are found on
 BALL = 12.0  # pixels
@@ -83,6 +83,58 @@ def test_pieces_of_the_cue_balls_track_are_all_white():
     paths = trails.paths(0.0, 2.0)
     assert sorted(len(p.points) for p in paths if p.cue) == [20, 20]
     assert [len(p.points) for p in paths if not p.cue] == [60]  # a pink, rolling all the while
+
+
+def test_the_cue_ball_stays_the_same_in_every_picture_of_a_replay():
+    # The cue ball rolls from the start, then is lost under an arm for 0.6 s and shows again (a second piece
+    # of its track). At 1.2 s it hits a pale ball that looks a little whiter (a yellow under a bright lamp).
+    # Chosen on each picture's part of the clip by whiteness alone, the cue ball's trail turned orange once
+    # the pale ball rolled (#44).
+    trails = Trails()
+    frames = []
+    for i in range(66):
+        t = i / FPS
+        found = [(400 + 5 * max(0, i - 36), 300, 0.9)]  # the pale ball, hit at 1.2 s
+        if not 0.6 <= t < 1.2:
+            found.append((100 + 5 * i, 100, 0.85))  # the cue ball
+        frames.append(balls(*found))
+    end = play(trails, frames)
+    whole = trails.paths(0.0, end, whole=end)
+    cue = {p.track for p in whole if p.cue}
+    assert len(cue) == 2 and not any(p.cue for p in whole if p.points[0][1] == pytest.approx(300 / PICTURE))
+    for i in range(10, 66):
+        shown = trails.paths(0.0, i / FPS, whole=end)
+        assert all(p.cue == (p.track in cue) for p in shown)
+
+
+def test_the_cue_ball_is_decided_once_per_replay(monkeypatch):
+    import trails as trails_module
+
+    trails = Trails()
+    end = play(trails, [balls((100 + 5 * i, 100, 0.9), (400, 300, 0.5)) for i in range(30)])
+    calls = []
+    real = trails_module.mark_cue_ball
+    monkeypatch.setattr(trails_module, "mark_cue_ball", lambda *a: calls.append(1) or real(*a))
+    for i in range(10, 29):
+        assert [p.cue for p in trails.paths(0.0, i / FPS, whole=end)] == [True]
+    assert len(calls) == 1
+
+
+def test_a_new_track_never_gets_the_number_of_an_old_one():
+    trails = Trails(keep=0.5)
+    for i in range(60):  # a ball on a new spot every 0.2 s: its old tracks are dropped and new ones made
+        trails.add(i / FPS, balls((100 + 200 * (i // 6), 100, 0.9)))
+    numbers = [track.number for track in trails._tracks]
+    assert len(set(numbers)) == len(numbers) and min(numbers) > 1
+
+
+def test_the_cue_ball_is_the_white_ball_that_rolled_first():
+    first = Path(np.zeros((2, 2)), 0.0, 2.0, 0.8, rolled=0.1, track=1)
+    hit = Path(np.zeros((2, 2)), 0.0, 2.0, 0.85, rolled=1.2, track=2)
+    assert [p.cue for p in mark_cue_ball([first, hit], on_table=0.85)] == [False, True]
+    assert mark_cue_ball([first, hit], on_table=0.85)[-1].track == 1
+    pale = Path(np.zeros((2, 2)), 0.0, 2.0, 0.3, rolled=0.0, track=3)  # rolled first, but not white
+    assert mark_cue_ball([pale, hit], on_table=0.85)[-1].track == 2
 
 
 def test_no_white_trail_without_a_white_ball():
