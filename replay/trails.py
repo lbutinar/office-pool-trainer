@@ -14,17 +14,19 @@ dropped, like the camera pictures (None keeps them all).
 While a shot is replayed, every picture gets the tracks from the clip's start up to its own moment drawn
 over it (`paths`, `draw`). Only balls that rolled at least `MOVED` ball widths get a trail, so the balls that
 stayed put and the jitter of finding them get none. The cue ball's trail is white, the others' orange like
-the replay's label. The cue ball is the whitest ball that rolled, if it is about as white as the whitest ball
-on the table (still ones included): when the cue ball was not found while it rolled, a stripe does not get its
-white trail. A ball lost for a moment (under an arm, or two balls touching) leaves two tracks; a track that is
-about as white as the cue ball's and never on the table at the same time as it is the cue ball too.
+the replay's label. Of the balls that rolled and are about as white as the whitest ball on the table (still
+ones included), the cue ball is the one that rolled first, since it is hit before the balls it hits: a pale
+ball can look as white under a bright lamp, and when the cue ball was not found while it rolled, a stripe does
+not get its white trail. A ball lost for a moment (under an arm, or two balls touching) leaves two tracks; a
+track that is about as white as the cue ball's and never on the table at the same time as it is the cue ball
+too. Which ball is the cue ball is decided once per replay, on the whole clip, so its trail keeps its colour.
 """
 
 from __future__ import annotations
 
 import bisect
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -91,6 +93,8 @@ class Path:
     end: float
     whiteness: float
     cue: bool = False
+    track: int = 0  # which track it comes from, the same for every picture of a replay
+    rolled: float = 0.0  # when it had first rolled `MOVED` ball widths from where it was at `start`
 
 
 class Trails:
@@ -145,23 +149,37 @@ class Trails:
                     track.add(t, tuple(points[j]), float(balls.whiteness[j]))
                     self._tracks.append(track)
 
-    def paths(self, start: float, end: float) -> list[Path]:
+    def paths(self, start: float, end: float, whole: float | None = None) -> list[Path]:
         """The trails from `start` to `end`: the balls that rolled at least `MOVED` ball widths, cue ball
-        last (so it is drawn on top)."""
+        last (so it is drawn on top). `whole` is the end of the clip being replayed: which ball is the cue
+        ball is then decided on the whole clip, so every picture of a replay has it the same (#44). Decided
+        on `start` to `end` only, it can change as the replay goes on, when another ball starts rolling or a
+        piece of the cue ball's track comes into the picture."""
+        paths, on_table = self._paths(start, end)
+        if whole is None or whole <= end:
+            return mark_cue_ball(paths, on_table)
+        cue = {p.track for p in mark_cue_ball(*self._paths(start, whole)) if p.cue}
+        others = [p for p in paths if p.track not in cue]
+        return others + [replace(p, cue=True) for p in paths if p.track in cue]
+
+    def _paths(self, start: float, end: float) -> tuple[list[Path], float]:
+        """The trails from `start` to `end`, none of them marked as the cue ball's, and how white the whitest
+        ball on the table was (still ones included)."""
         with self._lock:
             width = self.ball_width
             parts = []
             for track in self._tracks:
                 first, after = bisect.bisect_left(track.times, start), bisect.bisect_right(track.times, end)
                 if after - first >= 2:
-                    times = (track.times[first], track.times[after - 1])
-                    parts.append((np.array(track.points[first:after]), times, track.whiteness))
+                    times = track.times[first:after]
+                    parts.append((np.array(track.points[first:after]), times, track.whiteness, id(track)))
         paths = []
-        for points, (first, last), white in parts:
-            if np.linalg.norm(points - points[0], axis=1).max() >= MOVED * width:
-                paths.append(Path(points, first, last, white))
-        on_table = max((white for _, _, white in parts), default=0.0)
-        return mark_cue_ball(paths, on_table)
+        for points, times, white, track in parts:
+            away = np.linalg.norm(points - points[0], axis=1) >= MOVED * width
+            if away.any():
+                rolled = times[int(away.argmax())]
+                paths.append(Path(points, times[0], times[-1], white, track=track, rolled=rolled))
+        return paths, max((white for _, _, white, _ in parts), default=0.0)
 
     def draw(self, frame: Frame, paths: list[Path]) -> Frame:
         """A copy of `frame` with `paths` drawn over it."""
@@ -178,19 +196,20 @@ class Trails:
 
 
 def mark_cue_ball(paths: list[Path], on_table: float = 0.0) -> list[Path]:
-    """`paths` with the cue ball's marked and put last: the whitest, if it is white enough and about as white
-    as the whitest ball on the table (`on_table`, still balls included), and any other about as white that
-    never was on the table at the same time as it (the same ball, lost for a moment)."""
-    if not paths:
+    """`paths` with the cue ball's marked and put last. Of the balls white enough and about as white as the
+    whitest ball on the table (`on_table`, still balls included), the cue ball is the one that rolled first:
+    it is hit before the balls it hits (a pale ball can look as white as the cue ball under a bright lamp).
+    Any other about as white that never was on the table at the same time as it is the cue ball too (the
+    same ball, lost for a moment)."""
+    white = [p for p in paths if p.whiteness >= max(WHITE_LEAST, on_table - WHITE_MARGIN)]
+    if not white:
         return paths
-    whitest = max(paths, key=lambda p: p.whiteness)
-    if whitest.whiteness < max(WHITE_LEAST, on_table - WHITE_MARGIN):
-        return paths
-    cue = [whitest]
-    for path in sorted(paths, key=lambda p: -p.whiteness):
-        if path is whitest or path.whiteness < whitest.whiteness - WHITE_MARGIN:
+    first = min(white, key=lambda p: (p.rolled, -p.whiteness))
+    cue = [first]
+    for path in sorted(white, key=lambda p: -p.whiteness):
+        if path is first or path.whiteness < first.whiteness - WHITE_MARGIN:
             continue
         if all(path.end < c.start or path.start > c.end for c in cue):
             cue.append(path)
     others = [p for p in paths if not any(p is c for c in cue)]
-    return others + [Path(c.points, c.start, c.end, c.whiteness, cue=True) for c in cue]
+    return others + [replace(c, cue=True) for c in cue]
