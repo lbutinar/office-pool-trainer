@@ -68,6 +68,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "keeps it outside the folder a deploy replaces)",
     )
     p.add_argument(
+        "--sounds",
+        help="folder of sound files of your own, such as foul.mp3, played instead of the screen's own sounds "
+        "(default: sounds in the --data folder)",
+    )
+    p.add_argument(
         "--remote-url",
         help="address phones open for the remote, shown as a QR code (default: this PC's address on the "
         "network, found by itself)",
@@ -83,6 +88,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     check_shot_options(p, args)
     if not 1 <= args.port <= 65535:
         p.error("--port must be 1 to 65535")
+    if args.sounds is None:
+        args.sounds = str(Path(args.data) / "sounds")
     return args
 
 
@@ -134,11 +141,12 @@ def main() -> None:
     remote = remote_url(args.host, args.port, args.remote_url)
     app = create_app(
         table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85, shots=shots, games=games,
-        remote_url=remote,
+        remote_url=remote, sounds=Path(args.sounds),
     )  # fmt: skip
     shown_host = "localhost" if args.host in ("127.0.0.1", ANY_HOST) else args.host
     log.info("Screen at http://%s:%d/screen   Keys: %s", shown_host, args.port, KEYS)
     log.info("Remote at %s   Database %s", remote, store.path)
+    log.info("Sound files of your own go in %s (see replay/sounds.py)", args.sounds)
     if args.host not in (ANY_HOST, "::") and not args.remote_url:
         log.info("Phones can't reach the remote while the app listens on %s; add --host 0.0.0.0", args.host)
     # log_config=None: uvicorn logs through our handlers (console or file). Streams never end by themselves,

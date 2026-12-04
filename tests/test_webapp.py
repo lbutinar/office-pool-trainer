@@ -1,5 +1,7 @@
 import asyncio
 import threading
+import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -144,7 +146,8 @@ def test_pages_are_served_without_caching(feeds):
         remote = client.get("/")  # what the QR code opens on a phone
         assert remote.status_code == 200 and "remote.js" in remote.text
         assert remote.headers["cache-control"] == "no-cache"
-        for name in ("screen.js", "remote.js", "remote.css"):
+        assert "effects.js" in page.text
+        for name in ("screen.js", "effects.js", "remote.js", "remote.css"):
             assert client.get(f"/static/{name}").status_code == 200
 
 
@@ -230,6 +233,8 @@ def test_web_args():
     args = parse_args(["--camera", "test", "--port", "8001"])
     assert (args.host, args.port, args.log_file, args.delay) == ("127.0.0.1", 8001, None, 10)
     assert args.data.endswith("data") and args.remote_url is None
+    assert args.sounds == str(Path(args.data) / "sounds")
+    assert parse_args(["--data", "d", "--sounds", "s"]).sounds == "s"
     assert (args.shot_move, args.shot_still, args.replay_longest, args.history) == (0.15, 1.5, 6, 20)
     assert not args.no_trails
     args = parse_args(
@@ -350,6 +355,11 @@ def test_remote_waits_for_a_change_or_answers_after_a_while(feeds):
         assert client.get(f"/api/table?after={old}").json()["version"] == games.version  # behind: at once
         same = client.get(f"/api/table?after={games.version}").json()  # nothing happens: after 0.3 s
         assert same["version"] == games.version
+        games.command({"id": "sound-on-1", "action": "sound", "on": True})
+        asked = time.monotonic()
+        switched = client.get(f"/api/table?after={games.version}&settings=0").json()  # a settings change
+        assert time.monotonic() - asked < 0.25  # at once, not after the wait
+        assert switched["sound"] is True and switched["settings"] == 1
 
 
 def test_qr_code_opens_the_remote(feeds):
@@ -358,6 +368,30 @@ def test_qr_code_opens_the_remote(feeds):
         assert response.status_code == 200 and response.headers["content-type"] == "image/svg+xml"
         assert response.text.startswith("<svg")
         assert client.get("/api/status").json()["remote_url"] == "http://192.168.1.20:8000/"
+
+
+def test_own_sound_files_are_listed_and_served(feeds, tmp_path):
+    (tmp_path / "foul.mp3").write_bytes(b"trombone")
+    (tmp_path / "notes.txt").write_bytes(b"not a sound")
+    clock = Clock()
+    with TestClient(create_app(*feeds, clock=clock, sounds=tmp_path)) as client:
+        urls = client.get("/api/status").json()["sounds"]
+        assert list(urls) == ["foul"]
+        sound = client.get(urls["foul"])
+        assert sound.status_code == 200 and sound.content == b"trombone"
+        assert sound.headers["content-type"] == "audio/mpeg"
+        for path in ("/sounds/notes.txt", "/sounds/win.mp3", "/sounds/..%2Fnotes.txt"):
+            assert client.get(path).status_code == 404
+        (tmp_path / "win.wav").write_bytes(b"fanfare")
+        assert list(client.get("/api/status").json()["sounds"]) == ["foul"]  # looked a moment ago
+        clock.now += 2
+        assert list(client.get("/api/status").json()["sounds"]) == ["foul", "win"]
+
+
+def test_without_a_sounds_folder_the_screen_has_only_its_own(feeds):
+    with TestClient(create_app(*feeds)) as client:
+        assert client.get("/api/status").json()["sounds"] == {}
+        assert client.get("/sounds/foul.mp3").status_code == 404
 
 
 def test_remote_url():

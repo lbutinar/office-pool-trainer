@@ -16,6 +16,7 @@ merge to main -> GitHub runs .github/workflows/deploy.yml
 | `C:\apps\office-pool-trainer\config` | Local settings for this PC. Never touched by a deploy, never in git |
 | `C:\apps\office-pool-trainer\deployed-version.txt` | Commit that is running now |
 | `C:\apps\office-pool-trainer\data` | The database of players and games. Never touched by a deploy, never in git |
+| `C:\apps\office-pool-trainer\data\sounds` | Sound files of your own for the screen, such as `foul.mp3` (see [Sounds of your own](#sounds-of-your-own)) |
 | `C:\apps\office-pool-trainer\logs\web.log` | The app's log: cameras connecting, frame rates, errors (kept to about 4 MB) |
 | `C:\apps\office-pool-trainer\edge-profile` | The screen browser's own Edge profile |
 
@@ -33,7 +34,9 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    This registers two tasks: `OfficePoolTrainer` runs the app (`replay\web.py`, no console window, listening
    on the office network for the phone remote, with its database in `data\`), and
    `OfficePoolTrainerScreen` opens Microsoft Edge in kiosk mode (full screen, no address bar) on the screen
-   page. Edge first shows *Starting the pool trainer…* and opens the screen as soon as the app answers.
+   page. Edge first shows *Starting the pool trainer…* and opens the screen as soon as the app answers. Edge
+   is allowed to play sound without a click first, for the screen's sound effects (off until someone turns
+   them on with the switch on the remote).
    Add `-Stroke <phone stream URL>` for the stroke camera and `-ExtraArgs '--rotate 180'` for any other
    option. Run the script again to change them. The phone's address stays in the task on this PC; never put
    it in the repo. To start now instead of at the next logon, run the command the script prints.
@@ -73,6 +76,19 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
 4. Set the PC to **log in automatically** and to start on its own after a power cut. The screen needs a
    logged-in desktop.
 5. Check *Settings > Actions > Runners*: the runner shows as **Idle**. Merge any PR and watch the *Deploy* run.
+
+## Sounds of your own
+The screen makes its own sounds, but plays a file instead when there is one in
+`C:\apps\office-pool-trainer\data\sounds`, named after the moment: `pot`, `foul`, `replay`, `win` or
+`sound-on`, as `.mp3`, `.ogg`, `.wav` or `.m4a` (at most 5 MB). For example, for a foul:
+1. Download the sound on the table PC and save it as `foul.mp3` in that folder (make the folder if it isn't
+   there).
+2. Within a few seconds the next foul plays it. No restart and no deploy are needed. The sound switch on the
+   remote still has to be on.
+
+In snooker, `pot` plays a semitone higher for every point the ball is worth (a black is half an octave above a
+red). Delete or rename the file to get the built-in sound back. A file the browser can't play is skipped, and the
+built-in sound plays instead. These files stay on this PC only: never commit them, because the repo is public.
 
 ## Phones on the office Wi-Fi
 The remote is a web page that phones open on the table PC, from the QR code under the table picture. So the

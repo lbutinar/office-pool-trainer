@@ -111,7 +111,10 @@ if ($Screen -eq 'web') {
     $url = '{0}?server=http://localhost:{1}' -f $startPage, $Port
     # Its own profile, so the kiosk never mixes with someone's normal Edge windows and opens no first-run pages.
     $profileDir = Join-Path $AppDir 'edge-profile'
-    $edgeArgs = '--kiosk "{0}" --edge-kiosk-type=fullscreen --no-first-run --user-data-dir="{1}"' -f $url, $profileDir
+    # Sound without a click first: nobody clicks the kiosk, and the screen's sounds have their own switch on the
+    # remote (off unless someone turns it on).
+    $edgeArgs = ('--kiosk "{0}" --edge-kiosk-type=fullscreen --no-first-run --user-data-dir="{1}"' +
+        ' --autoplay-policy=no-user-gesture-required') -f $url, $profileDir
     $edge = New-ScheduledTaskAction -Execute $Browser -Argument $edgeArgs
     $edgeSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -ExecutionTimeLimit ([TimeSpan]::Zero)

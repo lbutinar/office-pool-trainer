@@ -7,9 +7,12 @@ updating. The buffers already hold JPEG frames, so they are sent as they are. Th
 camera, with the balls' trails drawn on the table camera's).
 
 The phone remote is `/` (`static/remote.html`). It sends commands to `/api/command` and waits for changes on
-`/api/table?after=<version>`, which answers as soon as the state's version moves on (or after a while with
-the same view). The screen gets the same view in `/api/status`, and `/qr.svg` is the QR code that opens the
-remote.
+`/api/table?after=<version>&settings=<count>`, which answers as soon as the state's version or its settings
+count moves on (or after a while with the same view). The screen gets the same view in `/api/status`, and
+`/qr.svg` is the QR code that opens the remote.
+
+`/sounds/<file>` serves sound files of your own from the sounds folder (`sounds.py`); `/api/status` lists
+them.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from frames import Frame, as_jpeg
 from games import Table
 from shot_replay import ShotReplay
+from sounds import TYPES, find_sounds, sound_urls
 from store import Store
 from window import ScreenWindow
 
@@ -41,6 +45,7 @@ LOCAL_HOSTS = frozenset({"127.0.0.1", "::1"})
 CONTROL_HEADER = "X-Screen-Control"
 WAIT_LONGEST = 20.0  # seconds a remote's /api/table waits for a change before answering with the same view
 WAIT_STEP = 0.1
+SOUNDS_LOOK_EVERY = 2.0  # seconds between looks in the sounds folder, so a file put there is found soon
 
 Item = Frame | bytes
 
@@ -175,12 +180,14 @@ def create_app(
     games: Table | None = None,
     remote_url: str = "http://localhost:8000/",
     wait_longest: float = WAIT_LONGEST,
+    sounds: Path | None = None,
 ) -> FastAPI:
     """Build the web app. The feeds are started when the server starts and stopped when it stops.
 
     `shots` replays the shots detected on the table feed; it must be watching that feed's frames (see
     `web.py`). Without it, no shots are replayed. `games` is the game state with its database; without it,
-    games are kept in memory only. `remote_url` is where phones open the remote (the QR code).
+    games are kept in memory only. `remote_url` is where phones open the remote (the QR code). `sounds` is
+    the folder of sound files of your own; without it, the screen only has its own sounds.
     """
     shots = shots or ShotReplay(clock=clock)
     window = window if window is not None else ScreenWindow()
@@ -190,6 +197,15 @@ def create_app(
     started = uuid.uuid4().hex  # changes on every restart, so the page knows to reload itself
     static_files = {p.name for p in STATIC.iterdir() if p.is_file()}
     interval = 1.0 / (2 * max(1, fps))  # look twice per camera frame, so frames go out with little delay
+    looked: dict = {"at": None, "found": {}}
+
+    def own_sounds() -> dict[str, Path]:
+        """The sounds folder's files, looked up again at most every few seconds (the status is asked for
+        several times a second)."""
+        now = clock()
+        if looked["at"] is None or now - looked["at"] >= SOUNDS_LOOK_EVERY:
+            looked["at"], looked["found"] = now, find_sounds(sounds)
+        return looked["found"]
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -226,15 +242,21 @@ def create_app(
             "window_controls": window.available,
             "table": games.view(),
             "remote_url": remote_url,
+            "sounds": sound_urls(own_sounds()),
         }
 
     @app.get("/api/table")
-    async def table_view(after: int | None = None) -> dict:
-        """The game state for the remote. With `after`, waits until the version is a different one, at most
-        `wait_longest` seconds, so a phone sees a change at once without asking many times a second."""
+    async def table_view(after: int | None = None, settings: int | None = None) -> dict:
+        """The game state for the remote. With `after`, waits until the version is a different one (or, with
+        `settings`, the settings count), at most `wait_longest` seconds, so a phone sees a change at once
+        without asking many times a second."""
         if after is not None:
             waited = 0.0
-            while games.version == after and waited < wait_longest:
+            while (
+                games.version == after
+                and (settings is None or games.settings == settings)
+                and waited < wait_longest
+            ):
                 await asyncio.sleep(WAIT_STEP)
                 waited += WAIT_STEP
         return {"started": started, **games.view()}
@@ -247,6 +269,14 @@ def create_app(
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
         return {**answer, "view": games.view()}
+
+    @app.get("/sounds/{name}", include_in_schema=False)
+    def sound_file(name: str) -> FileResponse:
+        # Only the files the folder has for a moment: never any other path.
+        path = next((p for p in find_sounds(sounds).values() if p.name == name), None)
+        if path is None:
+            raise HTTPException(404)
+        return FileResponse(path, media_type=TYPES[path.suffix], headers=NO_CACHE)
 
     @app.get("/qr.svg", include_in_schema=False)
     def qr_code() -> Response:
