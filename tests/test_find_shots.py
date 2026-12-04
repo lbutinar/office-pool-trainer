@@ -1,6 +1,6 @@
 import cv2
 import pytest
-from find_shots import find_shots, parse_args, read_frames, report
+from find_shots import find_shots, learn_table, parse_args, read_frames, report
 from frames import make_transform
 from shot_replay import ClipSettings
 from shots import ShotSettings
@@ -47,3 +47,18 @@ def test_report_without_shots():
 def test_args():
     args = parse_args(["clip.mp4", "--crop", "1,2,3,4", "--shot-still", "2"])
     assert (args.clip, args.crop, args.shot_still) == ("clip.mp4", (1, 2, 3, 4), 2.0)
+
+
+def test_the_table_is_learnt_from_a_clip_of_the_empty_table():
+    from test_shots import table
+
+    lock = learn_table((table() for _ in range(11 * 15)), 15, ShotSettings())
+    assert lock is not None and lock.area is not None and lock.area.search is not None
+    assert learn_table((table() for _ in range(5 * 15)), 15, ShotSettings()) is None  # too short
+
+
+def test_the_table_comes_from_an_empty_clip_or_the_apps_file_not_both():
+    assert parse_args(["clip.mp4", "--table", "data/table.json"]).table == "data/table.json"
+    assert parse_args(["clip.mp4", "--empty", "empty.mp4"]).empty == "empty.mp4"
+    with pytest.raises(SystemExit):
+        parse_args(["clip.mp4", "--empty", "empty.mp4", "--table", "data/table.json"])

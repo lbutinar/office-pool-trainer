@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -196,3 +197,127 @@ def test_the_camera_key_changes_with_the_options_that_shape_the_picture():
     assert base != table_camera_key(parse_args(["--crop", "460,290,1000,740", "--straighten"]))
     assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740"]))
     assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740", "--straighten", "--tilt", "2"]))
+
+
+def test_the_empty_tables_picture_is_saved_next_to_the_table_and_loaded_with_it(tmp_path):
+    path = tmp_path / "table.json"
+    area = learn(TableLock(ShotSettings(), path, CAMERA), samples())
+    assert area.search is not None
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["empty"] == "table-empty.png" and len(saved["cloth"]) == 4
+    assert (tmp_path / "table-empty.png").exists()
+    again = TableLock(ShotSettings(), path, CAMERA).area
+    assert again is not None and np.array_equal(again.search, area.search)
+    assert np.abs(again.empty.astype(int) - area.empty.astype(int)).max() == 0  # PNG keeps it exactly
+
+
+def test_a_table_saved_without_the_empty_tables_picture_is_learnt_again(tmp_path):
+    # As table.json was saved before #55.
+    path = tmp_path / "table.json"
+    learn(TableLock(ShotSettings(), path, CAMERA), samples())
+    (tmp_path / "table-empty.png").unlink()
+    assert TableLock(ShotSettings(), path, CAMERA).area is None
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["empty"], data["cloth"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert TableLock(ShotSettings(), path, CAMERA).area is None
+
+
+def test_find_shots_can_read_the_table_the_app_saved_whatever_its_camera(tmp_path):
+    path = tmp_path / "table.json"
+    area = learn(TableLock(ShotSettings(), path, CAMERA), samples())
+    lock = TableLock.from_file(ShotSettings(), path)
+    assert lock.area is not None and lock.area.box == area.box
+    assert lock.path is None  # never saved over
+
+
+def test_balls_left_on_the_cloth_while_learning_are_not_in_the_empty_tables_picture():
+    area = learn(TableLock(ShotSettings()), samples())  # the three still balls lay there all along
+    found = find_balls(table(STILL_BALLS), ShotSettings(), area)
+    assert sorted((round(x), round(y)) for x, y in found.centres) == sorted((x, y) for x, y, _ in STILL_BALLS)
+
+
+def empty_table() -> TableArea:
+    area = learn(TableLock(ShotSettings()), [table() for _ in range(20)])
+    assert area is not None and area.search is not None
+    return area
+
+
+def test_a_ball_against_a_cushion_is_found_whole_over_the_cushions_face():
+    # The camera sees a ball against a cushion from above, so it shows over the cushion's face (#55). On the
+    # playing surface alone only its inner sliver was found, dark and coming and going with the light.
+    area = empty_table()
+    found = find_balls(table([(LEFT - 2, 150, WHITE), (300, BOTTOM + 2, WHITE)]), ShotSettings(), area)
+    assert sorted((round(x), round(y)) for x, y in found.centres) == [(LEFT - 2, 150), (300, BOTTOM + 2)]
+    assert all(w > 0.8 for w in found.whiteness)  # white all over, not a shadowed sliver
+    assert 11 <= found.width <= 13
+
+
+def test_the_cushions_and_pockets_do_not_differ_from_the_empty_table():
+    def with_noses(balls=()):
+        frame = table(balls)
+        cv2.rectangle(frame, (LEFT, TOP), (RIGHT, BOTTOM), (110, 70, 20), 1)  # the line under the noses
+        return frame
+
+    area = learn(TableLock(ShotSettings()), [with_noses() for _ in range(20)])
+    assert len(find_balls(with_noses(), ShotSettings(), area)) == 0
+    by_the_pockets = [(LEFT + 4, TOP + 4, WHITE), (W // 2, BOTTOM + 2, RED), (RIGHT - 3, BOTTOM - 3, WHITE)]
+    found = find_balls(with_noses(by_the_pockets), ShotSettings(), area)
+    assert sorted((round(x), round(y)) for x, y in found.centres) == sorted(
+        (x, y) for x, y, _ in by_the_pockets
+    )
+
+
+def test_a_hand_or_chalk_on_the_rail_is_not_a_ball():
+    area = empty_table()
+    frame = table(STILL_BALLS)
+    cv2.circle(frame, (200, TOP - 16), 6, (120, 150, 210), -1)  # ball-sized, out on the rail
+    cv2.circle(frame, (RIGHT + 18, 200), 6, (200, 120, 60), -1)
+    found = find_balls(frame, ShotSettings(), area)
+    assert sorted((round(x), round(y)) for x, y in found.centres) == sorted((x, y) for x, y, _ in STILL_BALLS)
+
+
+def test_touching_balls_are_found_apart():
+    area = empty_table()
+    frame = table([*STILL_BALLS, (200, 200, RED), (212, 200, WHITE), (300, 100, WHITE), (300, 112, RED)])
+    found = sorted((round(x), round(y)) for x, y in find_balls(frame, ShotSettings(), area).centres)
+    assert len(found) == 7
+    for x, y in ((200, 200), (212, 200), (300, 100), (300, 112)):
+        assert min(np.hypot(x - fx, y - fy) for fx, fy in found) <= 1.5
+
+
+def test_a_lighter_or_darker_picture_is_no_balls():
+    # The camera's exposure changes with someone standing at the table, or the light through the window.
+    area = empty_table()
+    for gain in (0.85, 1.15):
+        frame = np.clip(table(STILL_BALLS).astype(np.float32) * gain, 0, 255).astype(np.uint8)
+        assert len(find_balls(frame, ShotSettings(), area)) == 3
+
+
+FRAMES = Path(__file__).parent / "frames"  # pictures from the office table's camera, at the small size
+
+
+def test_at_the_table_every_ball_is_found_by_the_cushions_and_pockets():
+    # 4 December 2026: 12 balls, eight of them against a cushion or by a pocket. Before #55 the app found 8
+    # to 10 of them, the ones against the cushions as dark slivers.
+    empty = cv2.imread(str(FRAMES / "empty-table.png"))
+    area = learn(TableLock(ShotSettings()), [empty] * 20)
+    assert area is not None
+    assert len(find_balls(empty, ShotSettings(), area)) == 0
+    found = find_balls(cv2.imread(str(FRAMES / "balls-by-the-cushions.png")), ShotSettings(), area)
+    expected = [(209, 38), (45, 45), (447, 51), (46, 82), (380, 88), (283, 155), (450, 173), (204, 177),
+                (47, 192), (449, 231), (118, 239), (49, 242)]  # fmt: skip
+    assert len(found) == len(expected)
+    for x, y in expected:
+        assert min(np.hypot(x - fx, y - fy) for fx, fy in found.centres) <= 2
+    white = [
+        w for (x, y), w in zip(found.centres, found.whiteness, strict=True) if np.hypot(x - 46, y - 82) <= 2
+    ]
+    assert white[0] > 0.3  # the white ball against the left cushion (0.0 to 0.1 before)
+
+
+def test_with_the_lamp_off_there_are_no_balls():
+    # At the table in the evening the picture is black: all of the table differs from the empty table.
+    area = empty_table()
+    dark = (table(STILL_BALLS).astype(np.float32) * 0.05).astype(np.uint8)
+    assert len(find_balls(dark, ShotSettings(), area)) == 0
