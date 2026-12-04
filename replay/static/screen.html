@@ -13,6 +13,7 @@
     <button type="button" data-action="shots">Shot replays</button>
     <button type="button" data-action="delay">Fixed delay</button>
     <button type="button" data-action="live">Live</button>
+    <button type="button" data-action="virtual">Virtual table</button>
     <button type="button" data-action="inset">Live inset</button>
     <button type="button" data-action="replay-shot">Replay last shot</button>
     <button type="button" data-action="skip">Skip</button>
@@ -26,6 +27,8 @@
     <div id="left">
       <section class="panel" id="main">
         <img alt="">
+        <!-- The virtual table (key v): the cloth and the balls the app finds, drawn by screen.js. -->
+        <div id="virtual" hidden><svg aria-label="Virtual table"></svg></div>
         <p class="message"></p>
         <p class="caption"></p>
         <div class="panel" id="inset" hidden>

@@ -21,9 +21,10 @@ from __future__ import annotations
 from bisect import bisect_right
 from dataclasses import dataclass, field
 
+from game_kinds import GAME_KINDS
 from store import Game, Tap
 
-SNOOKER_BALLS = {"red": 1, "yellow": 2, "green": 3, "brown": 4, "blue": 5, "pink": 6, "black": 7}
+SNOOKER_BALLS = {b.name: b.points for b in GAME_KINDS["snooker"].balls if b.points}  # red 1 ... black 7
 # How each snooker ball looks on the remote's buttons and the screen's strip. The table status sends both
 # (`snooker_balls`), so the browser pages keep no copy of the balls of their own.
 SNOOKER_COLOURS = {

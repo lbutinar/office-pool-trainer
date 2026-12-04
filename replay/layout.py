@@ -1,0 +1,180 @@
+"""The virtual table: what the app sees in one table picture, for the screen to draw.
+
+The screen's *Virtual table* view (key `v`) draws a plain table with the balls the app finds on it, so anyone
+can check at a glance that every ball is found and told apart: set the balls up and compare. It uses the shot
+detector's own steps and settings (see shots.py): the cloth is the largest patch of cloth colour, and the
+balls are the blobs `find_balls` keeps.
+
+Which ball is which comes from the kind of game being played (see game_kinds.py). The camera can't read the
+numbers, so each ball is told by its colour and by how much of it is white: almost all of the cue ball, about
+half of a striped ball, little of a solid one (only the shine). Each ball found is matched to the nearest
+ball of the set, nearest pairs first, each ball of the set at most as often as it is in the set; one too far
+from any is left unknown. The balls of the set that nothing was matched to are `missing`: potted, or not
+found.
+
+Positions are in pixels of the small picture the detector works on (`picture` gives its size), rounded, so the
+answer is small and the screen can scale it to fit. Colours are measured on the full picture.
+"""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+from frames import Frame
+from game_kinds import BallType, GameKind
+from shots import Balls, ShotSettings, cloth_mask, find_balls, shrink
+
+OUTLINE_DETAIL = 0.005  # how closely the cloth's outline follows its edge, as a share of its length
+BALL_CORE = 0.42  # the share of a ball's width, round its centre, that is measured (not its blurry edge)
+WHITE_SATURATION = 70  # 0-255: a pixel this grey or greyer ...
+WHITE_VALUE = 150  # ... and this bright or brighter is white
+COLOURED_LEAST = 0.15  # the least share of coloured pixels that gives a ball its colour (else it is white)
+# How much of a ball the camera sees white, by pattern.
+WHITE_SHARE = {"cue": 0.95, "stripe": 0.5, "solid": 0.05}
+COLOUR_SCALE = 50.0  # a colour difference (CIE Lab) this big counts as much as ...
+WHITE_SCALE = 0.5  # ... this much difference in the white share
+# A ball further than this (in those units) from every ball of the set is not told: a colour difference of
+# 40, where the closest two of a set (pool's blue 2 and purple 4) are 24 apart and a pink is 49 from pool's 7.
+FARTHEST = 0.8
+
+
+def hex_colour(bgr: np.ndarray) -> str:
+    """A BGR colour as CSS `#rrggbb`."""
+    b, g, r = (int(round(c)) for c in bgr)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def to_lab(bgr: np.ndarray) -> np.ndarray:
+    """BGR colours (n, 3) as CIE Lab with L 0-100 and a, b about -128 to 127."""
+    lab = cv2.cvtColor(np.asarray(bgr, np.uint8).reshape(-1, 1, 3), cv2.COLOR_BGR2LAB).reshape(-1, 3)
+    return lab.astype(np.float32) * np.float32([100 / 255, 1, 1]) - np.float32([0, 128, 128])
+
+
+def css_to_bgr(colour: str) -> np.ndarray:
+    return np.array([int(colour[5:7], 16), int(colour[3:5], 16), int(colour[1:3], 16)], np.uint8)
+
+
+def measure_ball(frame: Frame, x: float, y: float, radius: float) -> tuple[np.ndarray, float]:
+    """A ball's colour (BGR) and the share of it that is white, from the pixels within `radius` of (x, y)."""
+    h, w = frame.shape[:2]
+    x0, x1 = max(0, int(x - radius)), min(w, int(x + radius) + 2)
+    y0, y1 = max(0, int(y - radius)), min(h, int(y + radius) + 2)
+    ys, xs = np.mgrid[y0:y1, x0:x1]
+    pixels = frame[y0:y1, x0:x1][(xs - x) ** 2 + (ys - y) ** 2 <= radius**2]
+    if not len(pixels):
+        return np.zeros(3), 0.0
+    hsv = cv2.cvtColor(pixels.reshape(-1, 1, 3), cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    white = (hsv[:, 1] <= WHITE_SATURATION) & (hsv[:, 2] >= WHITE_VALUE)
+    share = float(white.mean())
+    coloured = pixels[~white]
+    colour = np.median(coloured if len(coloured) >= COLOURED_LEAST * len(pixels) else pixels, axis=0)
+    return colour, share
+
+
+def pattern(ball: BallType) -> str:
+    return "cue" if ball.cue else "stripe" if ball.stripe else "solid"
+
+
+def tell_balls(
+    colours: np.ndarray, whites: np.ndarray, kind: GameKind
+) -> tuple[list[BallType | None], list[str]]:
+    """Which ball of `kind`'s set each ball found is (None when none is near enough), and the names of the
+    balls of the set left over, one name per ball (so snooker's reds can be there several times)."""
+    types = kind.balls
+    if not len(colours):
+        return [], [t.name for t in types for _ in range(t.count)]
+    found = to_lab(colours)
+    expected = to_lab(np.array([css_to_bgr(t.colour) for t in types]))
+    colour_gap = np.linalg.norm(found[:, None, :] - expected[None, :, :], axis=2) / COLOUR_SCALE
+    white_gap = (
+        np.abs(whites[:, None] - np.array([WHITE_SHARE[pattern(t)] for t in types])[None, :]) / WHITE_SCALE
+    )
+    costs = colour_gap + white_gap
+    left = [t.count for t in types]
+    told: list[BallType | None] = [None] * len(colours)
+    for i, j in zip(*np.unravel_index(np.argsort(costs, axis=None), costs.shape), strict=True):
+        if costs[i, j] > FARTHEST:
+            break
+        if told[i] is None and left[j]:
+            told[i] = types[j]
+            left[j] -= 1
+    return told, [t.name for t, n in zip(types, left, strict=True) for _ in range(n)]
+
+
+def cloth_layout(small: Frame, s: ShotSettings) -> dict | None:
+    """The cloth's outline, bounding box and colour in the small picture, or None when there is none."""
+    mask = cloth_mask(cv2.cvtColor(small, cv2.COLOR_BGR2HSV), s)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+    table = max(contours, key=cv2.contourArea)
+    outline = cv2.approxPolyDP(table, OUTLINE_DETAIL * cv2.arcLength(table, True), True)
+    inside = np.zeros_like(mask)
+    cv2.drawContours(inside, [table], -1, 255, -1)
+    return {
+        "outline": outline.reshape(-1, 2).tolist(),
+        "box": list(cv2.boundingRect(table)),
+        "colour": hex_colour(np.median(small[(mask > 0) & (inside > 0)], axis=0)),
+    }
+
+
+def ball_layout(
+    frame: Frame, balls: Balls, small_width: int, kind: GameKind | None
+) -> tuple[list[dict], list[str]]:
+    """Each ball found, with its measured colour and, given a kind of game, which ball it is; and the balls of
+    that kind's set not found."""
+    scale = frame.shape[1] / small_width  # small picture to full picture
+    measured = [
+        measure_ball(frame, x * scale, y * scale, BALL_CORE * balls.width * scale) for x, y in balls.centres
+    ]
+    colours = np.array([c for c, _ in measured]).reshape(-1, 3)
+    whites = np.array([w for _, w in measured])
+    told, missing = tell_balls(colours, whites, kind) if kind is not None else ([None] * len(balls), [])
+    found = []
+    for (x, y), colour, white, ball in zip(balls.centres, colours, whites, told, strict=True):
+        found.append(
+            {
+                "x": round(float(x), 1),
+                "y": round(float(y), 1),
+                "colour": hex_colour(colour),
+                "white": round(float(white), 2),
+                "ball": None if ball is None else ball.name,
+            }
+        )
+    return found, missing
+
+
+def kind_layout(kind: GameKind) -> dict:
+    """The kind of game and its set of balls, for drawing them."""
+    return {
+        "name": kind.name,
+        "ball_count": kind.ball_count,
+        "balls": {
+            t.name: {"colour": t.colour, "number": t.number, "stripe": t.stripe, "cue": t.cue}
+            for t in kind.balls
+        },
+    }
+
+
+def table_layout(frame: Frame, s: ShotSettings, kind: GameKind | None = None) -> dict:
+    """The cloth and the balls found in `frame`, as JSON for the screen.
+
+    `picture` is the small picture's [width, height]. `cloth` is None when no cloth was found, else its
+    `outline` (points), bounding `box` [x, y, width, height] and `colour`. `balls` has each ball's centre,
+    measured colour, white share and which ball of `kind`'s set it is (`ball`, None when not told), and
+    `ball_width` is their usual width (0 without balls). With `kind`, `game` is its set of balls and
+    `missing` the balls of the set not found.
+    """
+    small = shrink(frame, s.width)
+    balls = find_balls(frame, s)
+    found, missing = ball_layout(frame, balls, small.shape[1], kind)
+    layout = {
+        "picture": [small.shape[1], small.shape[0]],
+        "cloth": cloth_layout(small, s),
+        "balls": found,
+        "ball_width": round(balls.width, 1),
+    }
+    if kind is not None:
+        layout["game"] = kind_layout(kind)
+        layout["missing"] = missing
+    return layout

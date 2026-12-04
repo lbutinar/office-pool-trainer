@@ -1,7 +1,8 @@
 // Table screen: asks the server what each camera is doing and shows the right stream with its caption.
 // By default it shows the table live and, when the server reports that a shot has ended, plays the shot back
 // (the `shot` streams, in step on every camera), then returns to live by itself. The fixed delay of stage 1
-// (key d) and live only (key l) are still there. NO SIGNAL when a camera is gone. After a deploy the server
+// (key d) and live only (key l) are still there. The virtual table (key v) draws the cloth and the balls the
+// app finds instead of the picture, to check that every ball is found. NO SIGNAL when a camera is gone. After a deploy the server
 // restarts; the page reconnects and reloads itself so new page code is picked up.
 // Under the table, the strip shows what the table is doing (games.py): a QR code for the phone remote while
 // it is free, the game being set up, the players and today's tally during a game, and the result after it.
@@ -11,7 +12,8 @@
 
 const POLL_MS = 250; // a replay starts at most this long after the server found the shot
 
-// view: "shots" (live, and every shot replayed), "delay" (everything `delay` seconds late) or "live".
+// view: "shots" (live, and every shot replayed), "delay" (everything `delay` seconds late), "live" or
+// "virtual" (the virtual table).
 const mode = { view: "shots", inset: true };
 let started = null; // server run id from /api/status
 let last = null; // last status, to redraw at once on a key press
@@ -75,8 +77,9 @@ function show(el, name, p) {
 
 function render(status) {
   const { feeds } = status;
-  const main = feedPanel(feeds.table, status);
+  const main = mode.view === "virtual" ? virtualPanel(feeds.table) : feedPanel(feeds.table, status);
   show(panels.main, "table", main);
+  virtual.hidden = mode.view !== "virtual";
 
   const hasStroke = "stroke" in feeds;
   panels.side.hidden = !hasStroke;
@@ -93,6 +96,188 @@ function render(status) {
   showProgress(main.color === "replay" ? shotReplay(status) : null);
   renderStrip(status);
   updateControls();
+}
+
+// --- The virtual table: the cloth and the balls the app finds on the table camera (/api/layout, see
+// layout.py), drawn plainly, so a glance shows whether every ball is found. Asked for twice a second while
+// it is shown, so balls show up as they are set on the table.
+
+const LAYOUT_MS = 500;
+const SVG = "http://www.w3.org/2000/svg";
+const virtual = $("#virtual");
+let layout = null; // the last answer from /api/layout, null while not shown or not known
+let layoutRunning = false;
+
+// What the caption says: the kind of game and how many of its balls were found and told apart. Green when
+// every ball of the set is there and known, orange when not (balls not found are shown in the bottom rail).
+function virtualPanel(feed) {
+  const caption = "VIRTUAL TABLE";
+  if (!feed || !feed.connected) return { view: null, message: "NO SIGNAL", caption, color: "muted" };
+  if (!layout || !layout.connected) return { view: null, message: "", caption, color: "muted" };
+  if (!layout.cloth) return { view: null, message: "Table not found", caption, color: "muted" };
+  const found = layout.balls.length;
+  if (!layout.game) {
+    return { view: null, message: "", caption: `${caption}  ${found} ball${found === 1 ? "" : "s"} found`, color: "live" };
+  }
+  const unknown = layout.balls.filter((b) => b.ball === null).length;
+  const all = layout.game.ball_count;
+  const parts = [`${caption} · ${layout.game.name}`, `${found} of ${all} found`];
+  if (unknown) parts.push(`${unknown} not recognised`);
+  const complete = layout.missing.length === 0 && unknown === 0;
+  return { view: null, message: "", caption: parts.join("   "), color: complete ? "live" : "replay" };
+}
+
+async function layoutLoop() {
+  if (layoutRunning) return;
+  layoutRunning = true;
+  while (mode.view === "virtual") {
+    try {
+      const response = await fetch("/api/layout", { cache: "no-store" });
+      if (!response.ok) throw new Error(`status ${response.status}`);
+      layout = await response.json();
+    } catch {
+      layout = null;
+    }
+    drawLayout();
+    if (last && !offline) render(last); // offline, goOffline() has closed the streams: keep them closed
+    await new Promise((resolve) => setTimeout(resolve, LAYOUT_MS));
+  }
+  layout = null;
+  drawLayout();
+  layoutRunning = false;
+}
+
+function shape(tag, attrs, ...children) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
+}
+
+// Balls are drawn bigger than they are, so their numbers and stripes can be read across the room. A set
+// without numbers (snooker) is told by colour alone, so its balls are drawn smaller, which also leaves more
+// room for a clump of reds.
+const BALL_SCALE = { numbered: 2.5, plain: 1.6 }; // times the real size
+const BALL_LEAST = { numbered: 0.05, plain: 0.032 }; // of the table's length: the smallest ball drawn
+
+// Moves the balls' drawn centres apart until no two overlap (balls drawn bigger than they are would cover
+// their neighbours in a rack), and keeps them on the cloth. A few rounds of pushing each pair apart.
+function spreadOut(points, radius, box) {
+  const [x, y, w, h] = box;
+  const p = points.map(([px, py]) => [px, py]);
+  for (let round = 0; round < 30; round++) {
+    let moved = false;
+    for (let i = 0; i < p.length; i++) {
+      for (let j = i + 1; j < p.length; j++) {
+        let dx = p[j][0] - p[i][0];
+        let dy = p[j][1] - p[i][1];
+        let d = Math.hypot(dx, dy);
+        if (d >= 2 * radius) continue;
+        if (d < 1e-6) [dx, dy, d] = [1, 0, 1]; // on the same spot: side by side
+        const push = (2 * radius - d) / 2;
+        p[i][0] -= (dx / d) * push;
+        p[i][1] -= (dy / d) * push;
+        p[j][0] += (dx / d) * push;
+        p[j][1] += (dy / d) * push;
+        moved = true;
+      }
+    }
+    for (const q of p) {
+      q[0] = Math.min(x + w - radius, Math.max(x + radius, q[0]));
+      q[1] = Math.min(y + h - radius, Math.max(y + radius, q[1]));
+    }
+    if (!moved) break;
+  }
+  return p;
+}
+
+// One ball, as in a real set: solid, or white with a band of colour (pool 9 to 15), a white disc with its
+// number (pool), plain (snooker, the cue ball). A ball not told apart gets the colour it was seen in and a
+// "?" in a dashed ring. `label` replaces the number (the count of a kind of ball, in the rail).
+function ballShape(cx, cy, r, type, seen, id, label = null) {
+  const g = shape("g", {});
+  const colour = type ? type.colour : seen;
+  if (type && type.stripe) {
+    const clip = `stripe-${id}`;
+    g.append(
+      shape("clipPath", { id: clip }, shape("circle", { cx, cy, r })),
+      shape("circle", { cx, cy, r, fill: "#f4f2ea" }),
+      shape("rect", { x: cx - r, y: cy - r * 0.55, width: 2 * r, height: r * 1.1, fill: colour, "clip-path": `url(#${clip})` }),
+    );
+  } else {
+    g.append(shape("circle", { cx, cy, r, fill: colour }));
+  }
+  g.append(shape("circle", { cx, cy, r, fill: "none", stroke: "rgb(0 0 0 / 0.55)", "stroke-width": r * 0.08 }));
+  const text = label ?? (type ? (type.number === null ? null : String(type.number)) : "?");
+  if (text !== null) {
+    g.append(
+      shape("circle", { cx, cy, r: r * 0.52, fill: "#fff" }),
+      shape(
+        "text",
+        { x: cx, y: cy, "font-size": r * (text.length > 1 ? 0.62 : 0.72), "font-weight": 700, fill: "#111", "text-anchor": "middle", "dominant-baseline": "central" },
+        text,
+      ),
+    );
+  }
+  if (!type) {
+    g.append(shape("circle", { cx, cy, r: r * 1.12, fill: "none", stroke: "rgb(255 170 0)", "stroke-width": r * 0.1, "stroke-dasharray": `${r * 0.3} ${r * 0.2}` }));
+  }
+  g.append(shape("circle", { cx: cx - r * 0.42, cy: cy - r * 0.42, r: r * 0.16, fill: "rgb(255 255 255 / 0.6)" }));
+  return g;
+}
+
+// A plain table round the cloth that was found: wooden rails, six pockets, the cloth as found (its outline
+// shows how well the cloth is found too) and every ball found, as the ball of the game it was told to be.
+// The balls of the set not found wait in a tray under the table, faded. In the detector's small-picture pixels;
+// the viewBox scales it to the panel.
+function drawLayout() {
+  const svg = virtual.querySelector("svg");
+  if (!layout || !layout.cloth) {
+    svg.replaceChildren();
+    return;
+  }
+  const [x, y, w, h] = layout.cloth.box;
+  const length = Math.max(w, h);
+  const rail = 0.08 * length;
+  const numbered = !layout.game || Object.values(layout.game.balls).some((t) => t.number !== null);
+  const size = numbered ? "numbered" : "plain";
+  const r = Math.max(BALL_SCALE[size] * (layout.ball_width || 0), BALL_LEAST[size] * length) / 2;
+  // The balls not found: one of each, with how many when more than one (snooker's reds).
+  const counts = new Map();
+  for (const name of layout.missing || []) counts.set(name, (counts.get(name) || 0) + 1);
+  const tray = [...counts];
+  const rr = r * 0.9;
+  const trayHeight = tray.length ? 3 * rr : 0;
+  svg.setAttribute("viewBox", `${x - rail} ${y - rail} ${w + 2 * rail} ${h + 2 * rail + trayHeight}`);
+  const parts = [
+    shape("rect", { x: x - rail, y: y - rail, width: w + 2 * rail, height: h + 2 * rail, rx: rail / 2, fill: "#4a2e1a" }),
+    shape("polygon", {
+      points: layout.cloth.outline.map((p) => p.join(",")).join(" "),
+      fill: layout.cloth.colour,
+      stroke: "rgb(255 255 255 / 0.35)",
+      "stroke-width": length * 0.003,
+    }),
+  ];
+  // Pockets in the corners and halfway along the long sides.
+  const middles = w >= h ? [[x + w / 2, y], [x + w / 2, y + h]] : [[x, y + h / 2], [x + w, y + h / 2]];
+  for (const [px, py] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h], ...middles]) {
+    parts.push(shape("circle", { cx: px, cy: py, r: rail * 0.45, fill: "#050505" }));
+  }
+  const types = layout.game ? layout.game.balls : {};
+  const centres = spreadOut(layout.balls.map((b) => [b.x, b.y]), r, layout.cloth.box);
+  layout.balls.forEach((b, i) => {
+    const [cx, cy] = centres[i];
+    parts.push(ballShape(cx, cy, r, b.ball === null ? null : types[b.ball], b.colour, `on-${i}`));
+  });
+  const step = Math.min(2.3 * rr, (w + 2 * rail) / Math.max(1, tray.length));
+  const trayY = y + h + rail + 1.6 * rr;
+  tray.forEach(([name, n], i) => {
+    const cx = x + w / 2 + (i - (tray.length - 1) / 2) * step;
+    const ball = ballShape(cx, trayY, rr, types[name], null, `missing-${i}`, n > 1 ? `×${n}` : null);
+    ball.setAttribute("opacity", "0.55");
+    parts.push(ball);
+  });
+  svg.replaceChildren(...parts);
 }
 
 // --- The strip under the table. Rebuilt only when what it shows changes; the game clock ticks on its own.
@@ -376,6 +561,10 @@ function setMode(action) {
     case "live":
       mode.view = action;
       break;
+    case "virtual":
+      mode.view = action;
+      layoutLoop();
+      break;
     case "inset": mode.inset = !mode.inset; break;
     case "replay-shot":
       mode.view = "shots";
@@ -396,6 +585,7 @@ function updateControls() {
     shots: mode.view === "shots",
     delay: mode.view === "delay",
     live: mode.view === "live",
+    virtual: mode.view === "virtual",
     inset: mode.view === "delay" && mode.inset,
   };
   for (const [action, on] of Object.entries(pressed)) {
@@ -460,7 +650,7 @@ document.addEventListener("mousemove", (event) => {
 });
 document.addEventListener("pointerdown", showPointer);
 
-const KEYS = { a: "shots", d: "delay", l: "live", i: "inset", r: "replay-shot", " ": "skip" };
+const KEYS = { a: "shots", d: "delay", l: "live", v: "virtual", i: "inset", r: "replay-shot", " ": "skip" };
 
 document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();

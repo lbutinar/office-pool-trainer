@@ -112,8 +112,16 @@ balls found per frame: median 9, fewest 4, most 11
 `--moves` adds a line for every second in which a ball moved (how many at once, in how many frames), which
 shows where a shot started, stopped or was cut in two. Compare it with what really happened in the clip:
 
-- **Fewer balls found than are on the table:** look at where they are. Near a cushion: lower `--ball-edge`.
-  Balls of a colour close to the cloth's: lower `--ball-contrast`. A different camera height changes the ball size: adjust `--ball-min` and `--ball-max`.
+- **Fewer balls found than are on the table:** look at where they are. The screen's virtual table (key `v`)
+  shows which ones on the running app: it draws only the balls that are found, and the cloth as found, and
+  puts the balls of the game that were not found in a tray under the table. Balls that touch are found as one
+  patch, which is not a ball, so a rack shows up empty until the balls are apart. Near a cushion: lower
+  `--ball-edge`. Balls of a colour close to the cloth's: lower `--ball-contrast`. A different camera height
+  changes the ball size: adjust `--ball-min` and `--ball-max`.
+- **A ball with the wrong number, or a "?", on the virtual table:** the balls are told apart by colour and by
+  how much of them is white (`replay/layout.py`), against the usual colours of a set (`replay/game_kinds.py`).
+  The camera sees colours a little differently; if a ball is often taken for another, adjust its colour in
+  `game_kinds.py` to the one the camera sees (`/api/layout` gives each ball's measured `colour`).
 - **Replays of nothing (no ball moved):** something on the cloth edge or a shadow is found as a ball and
   jitters. Raise `--ball-contrast`, `--shot-jitter` (if it jitters slowly) or `--ball-edge`.
 - **Shots missing, or ending while a ball still creeps:** lower `--shot-move`, or raise `--shot-gap`.
@@ -121,5 +129,6 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
 - **One shot cut in two (a slow ball that nearly stopped):** raise `--shot-still`.
 
 All shot options work the same in `find_shots.py` and `web.py`. On the running app, `/api/status` shows how
-many balls are found right now and how many are moving (`shots.balls`, `shots.moving_balls`).
+many balls are found right now and how many are moving (`shots.balls`, `shots.moving_balls`), and
+`/api/layout` where they are, with the cloth's outline (what the virtual table draws, see `replay/layout.py`).
 Put the options that work into the task on the table PC with `-ExtraArgs` (see [deployment.md](deployment.md)).

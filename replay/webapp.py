@@ -6,6 +6,10 @@ updating. The buffers already hold JPEG frames, so they are sent as they are. Th
 (the fixed delay of stage 1) and `shot` (the shot being replayed, see `shot_replay.py`, in step on every
 camera, with the balls' trails drawn on the table camera's).
 
+`/api/layout` is the virtual table: the cloth and the balls found in the newest table picture, told apart as
+the balls of the game on the table (see `layout.py`), which the screen draws to check that every ball is
+found and recognised.
+
 The phone remote is `/` (`static/remote.html`). It sends commands to `/api/command` and waits for changes on
 `/api/table?after=<version>&settings=<count>`, which answers as soon as the state's version or its settings
 count moves on (or after a while with the same view). The screen gets the same view in `/api/status`, and
@@ -29,8 +33,10 @@ from typing import Protocol
 import segno
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from frames import Frame, as_jpeg
+from frames import Frame, as_jpeg, decode
+from game_kinds import GAME_KINDS
 from games import Table
+from layout import table_layout
 from shot_replay import ShotReplay
 from sounds import TYPES, find_sounds, sound_urls
 from store import Store
@@ -78,6 +84,18 @@ class StreamFeed(Protocol):
     def item_at(self, t: float) -> Item | None: ...
 
     def buffered_seconds(self, now: float) -> float: ...
+
+
+def newest_frame(feed: StreamFeed) -> Frame | None:
+    """The newest picture as the shot detector saw it: the feed's raw frame when it keeps one
+    (`feed.Feed.live`), else its buffered item decoded (JPEG unless `jpeg_quality` is 0, whose colours bleed
+    a little). None while the camera is not delivering."""
+    live = getattr(feed, "live", None)
+    frame = live() if callable(live) else None
+    if frame is not None:
+        return frame
+    item = feed.live_item()
+    return None if item is None else decode(item)
 
 
 def pick_item(feed: StreamFeed, view: str, now: float, shot_time: float | None = None) -> Item | None:
@@ -244,6 +262,18 @@ def create_app(
             "remote_url": remote_url,
             "sounds": sound_urls(own_sounds()),
         }
+
+    @app.get("/api/layout")
+    def layout() -> dict:
+        """The virtual table: the cloth and the balls the shot detector finds in the newest table picture,
+        told apart as the balls of the game on the table. A plain function, so FastAPI runs it on a worker
+        thread and the streams don't wait for it. Measured on the raw frame, like the detector, not the
+        JPEG."""
+        frame = newest_frame(table)
+        if frame is None:
+            return {"connected": False}
+        kind = GAME_KINDS[games.kind()]
+        return {"connected": True, **table_layout(frame, shots.detector.settings, kind)}
 
     @app.get("/api/table")
     async def table_view(after: int | None = None, settings: int | None = None) -> dict:
