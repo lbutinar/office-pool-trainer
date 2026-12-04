@@ -2,9 +2,9 @@
 // and a game won. screen.js compares each status with the one before (`Effects.changes`), then plays the sounds
 // and starts the animations on the strip it has just drawn.
 //
-// The sounds are made by the browser (Web Audio), so there are no sound files to keep. They are short and quiet,
-// and only play while the sound switch on the remote is on: it is an open-plan office (decision record 0003,
-// point 8). The animations always run, but are over within a second, so they never hold up the next replay. A
+// The sounds are made by the browser (Web Audio), so there are no sound files to keep: a pot clicks, drops and
+// dings, a foul gets the sad trombone, a replay rewinds and a win gets a brass fanfare. They only play while the
+// sound switch on the remote is on: it is an open-plan office (decision record 0003, point 8). The animations always run, but are over within a second, so they never hold up the next replay. A
 // screen set to reduce motion gets none (screen.css).
 "use strict";
 
@@ -48,8 +48,9 @@ const Effects = (() => {
 
   // --- sounds
 
-  const SOUNDS = { pot: pot, foul: foul, replay: chime, win: fanfare, "sound-on": chime };
+  const SOUNDS = { pot, foul: sadTrombone, replay: rewind, win: fanfare, "sound-on": chime };
   const VOLUME = 0.5;
+  const ROOM = 0.18; // how much of the sound comes back from the "room", so it doesn't sound flat
   let audio = null;
 
   function context() {
@@ -60,6 +61,12 @@ const Effects = (() => {
       const out = audio.createGain();
       out.gain.value = VOLUME;
       out.connect(audio.destination);
+      // A little room echo: everything also goes through a short reverb made of fading noise.
+      const reverb = audio.createConvolver();
+      reverb.buffer = roomEcho(audio, 1.4);
+      const wet = audio.createGain();
+      wet.gain.value = ROOM;
+      out.connect(reverb).connect(wet).connect(audio.destination);
       audio.out = out;
     }
     // A browser may hold sound back until someone has touched the page. The table screen's Edge is started
@@ -70,6 +77,26 @@ const Effects = (() => {
 
   function unlock() {
     if (audio) context();
+  }
+
+  function roomEcho(ctx, seconds) {
+    const length = Math.ceil(ctx.sampleRate * seconds);
+    const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const data = buffer.getChannelData(c);
+      for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 3;
+    }
+    return buffer;
+  }
+
+  // Noise of `length` seconds, for clicks, whooshes and the cymbal.
+  function noise(ctx, length) {
+    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * length), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    return source;
   }
 
   // One note: a wave at `freq` Hz from `at` seconds from now, quickly up to `level` and then dying away.
@@ -88,54 +115,131 @@ const Effects = (() => {
     osc.stop(t + length + 0.05);
   }
 
-  // A short burst of noise, filtered around `freq` Hz: the click of two balls.
-  function click(ctx, { at = 0, freq, level }) {
+  // A click of `length` seconds, filtered around `freq` Hz: balls touching, or a ball rattling in the pocket.
+  function click(ctx, { at = 0, freq, level, length = 0.04, q = 4 }) {
     const t = ctx.currentTime + at;
-    const length = 0.04;
-    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * length), ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3;
-    const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    const source = noise(ctx, length);
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
     filter.frequency.value = freq;
-    filter.Q.value = 4;
+    filter.Q.value = q;
     const gain = ctx.createGain();
-    gain.gain.value = level;
-    noise.connect(filter).connect(gain).connect(ctx.out);
-    noise.start(t);
+    gain.gain.setValueAtTime(level, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    source.connect(filter).connect(gain).connect(ctx.out);
+    source.start(t);
   }
 
-  // A ball potted: a click, and a soft knock as it drops into the pocket.
-  function pot(ctx) {
-    click(ctx, { freq: 2600, level: 0.9 });
-    tone(ctx, { freq: 190, to: 70, at: 0.07, length: 0.25, level: 0.5 });
-  }
-
-  // A foul: a low buzz, twice.
-  function foul(ctx) {
+  // A brass note: two buzzing waves a hair apart, through a filter that opens as the note is blown and closes
+  // again (the "wah"; `wahs` of them over the note). `glide` slides it to another pitch, `vibrato` (Hz) makes
+  // it wobble more and more as it is held.
+  function brass(ctx, { freq, at = 0, length, level, bright = 2200, glide = null, vibrato = 0, wahs = 1 }) {
+    const t = ctx.currentTime + at;
     const filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
-    filter.frequency.value = 900;
-    filter.connect(ctx.out);
-    tone(ctx, { type: "sawtooth", freq: 110, length: 0.16, level: 0.35, into: filter });
-    tone(ctx, { type: "sawtooth", freq: 98, at: 0.2, length: 0.24, level: 0.35, into: filter });
+    filter.Q.value = 6;
+    const step = length / wahs;
+    filter.frequency.setValueAtTime(300, t);
+    for (let w = 0; w < wahs; w++) {
+      filter.frequency.linearRampToValueAtTime(bright, t + w * step + Math.min(0.08, step / 3));
+      filter.frequency.linearRampToValueAtTime(500, t + (w + 1) * step);
+    }
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(level, t + 0.04);
+    gain.gain.setValueAtTime(level, t + length * 0.7);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    filter.connect(gain).connect(ctx.out);
+    for (const detune of [-6, 6]) {
+      const osc = ctx.createOscillator();
+      osc.type = "sawtooth";
+      osc.detune.value = detune;
+      osc.frequency.setValueAtTime(freq, t);
+      if (glide) osc.frequency.exponentialRampToValueAtTime(glide, t + length);
+      if (vibrato) {
+        const lfo = ctx.createOscillator();
+        const depth = ctx.createGain();
+        lfo.frequency.value = 5.5;
+        depth.gain.setValueAtTime(0, t);
+        depth.gain.linearRampToValueAtTime(vibrato, t + length * 0.4);
+        lfo.connect(depth).connect(osc.frequency);
+        lfo.start(t);
+        lfo.stop(t + length + 0.05);
+      }
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + length + 0.05);
+    }
   }
 
-  // A replay starts (0003 point 8): two soft bell notes.
-  function chime(ctx) {
-    tone(ctx, { freq: 1046.5, length: 0.5, level: 0.18 });
-    tone(ctx, { freq: 1568, at: 0.12, length: 0.7, level: 0.14 });
+  const BALL_POINTS = { red: 1, yellow: 2, green: 3, brown: 4, blue: 5, pink: 6, black: 7 };
+
+  // A ball potted: the click of the cue ball on it, the knock as it drops into the pocket and a little rattle,
+  // then a bright "ding-ding". In snooker the ding is a step higher for every point the ball is worth.
+  function pot(ctx, event = {}) {
+    click(ctx, { freq: 3200, level: 1.0, length: 0.03 });
+    tone(ctx, { freq: 2900, length: 0.05, level: 0.15 });
+    tone(ctx, { freq: 160, to: 55, at: 0.16, length: 0.22, level: 0.6 });
+    click(ctx, { at: 0.16, freq: 400, level: 0.5, length: 0.08, q: 1 });
+    [0.26, 0.31, 0.35].forEach((at, i) => click(ctx, { at, freq: 1400 - i * 200, level: 0.25 - i * 0.06 }));
+    const up = 2 ** (((BALL_POINTS[event.ball] || 1) - 1) / 12);
+    tone(ctx, { type: "triangle", freq: 1318.5 * up, at: 0.42, length: 0.25, level: 0.16 });
+    tone(ctx, { type: "triangle", freq: 1975.5 * up, at: 0.5, length: 0.45, level: 0.14 });
   }
 
-  // A game won: four notes up, the last one held.
-  function fanfare(ctx) {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, i) => {
-      const last = i === notes.length - 1;
-      tone(ctx, { type: "triangle", freq, at: i * 0.12, length: last ? 0.8 : 0.16, level: 0.3 });
+  // A foul: the sad trombone. Three notes stepping down, "wah, wah, wah", then a long last one that sags and
+  // wobbles, "waaaah".
+  function sadTrombone(ctx) {
+    [293.66, 277.18, 261.63].forEach((freq, i) => {
+      brass(ctx, { freq, at: i * 0.42, length: 0.38, level: 0.32, bright: 1400 });
     });
+    brass(ctx, { freq: 246.94, glide: 233.08, at: 1.26, length: 1.5, level: 0.32, bright: 1400, vibrato: 7, wahs: 4 });
+  }
+
+  // A replay starts (0003 point 8): a tape rewinding, "zzzip" upwards, and a bell note as it lands.
+  function rewind(ctx) {
+    const t = ctx.currentTime;
+    const source = noise(ctx, 0.45);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.Q.value = 8;
+    filter.frequency.setValueAtTime(300, t);
+    filter.frequency.exponentialRampToValueAtTime(5000, t + 0.4);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(1.6, t + 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    source.connect(filter).connect(gain).connect(ctx.out);
+    source.start(t);
+    tone(ctx, { type: "square", freq: 140, to: 900, length: 0.4, level: 0.12 });
+    tone(ctx, { freq: 1568, at: 0.42, length: 0.6, level: 0.24 });
+  }
+
+  // The sound switch turned on: two soft bell notes, so whoever switched it on hears that it works.
+  function chime(ctx) {
+    tone(ctx, { freq: 1046.5, length: 0.5, level: 0.28 });
+    tone(ctx, { freq: 1568, at: 0.12, length: 0.7, level: 0.22 });
+  }
+
+  // A game won: a brass fanfare, "ta-ta-ta, ta, ta, taaa", ending on a big held chord with a cymbal.
+  function fanfare(ctx) {
+    const loud = { level: 0.26, bright: 3000 };
+    [0, 0.14, 0.28].forEach((at) => brass(ctx, { freq: 392, at, length: 0.12, ...loud })); // G
+    brass(ctx, { freq: 311.13, at: 0.42, length: 0.3, ...loud }); // E flat
+    brass(ctx, { freq: 349.23, at: 0.72, length: 0.3, ...loud }); // F
+    for (const freq of [392, 493.88, 587.33, 783.99]) {
+      brass(ctx, { freq, at: 1.02, length: 1.4, level: 0.16, bright: 3200, vibrato: 4 }); // G major chord
+    }
+    const t = ctx.currentTime + 1.02;
+    const cymbal = noise(ctx, 1.6);
+    const high = ctx.createBiquadFilter();
+    high.type = "highpass";
+    high.frequency.value = 6000;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.25, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+    cymbal.connect(high).connect(gain).connect(ctx.out);
+    cymbal.start(t);
   }
 
   function play(events) {
@@ -143,7 +247,7 @@ const Effects = (() => {
     if (!wanted.length) return;
     const ctx = context();
     if (!ctx) return;
-    for (const e of wanted) SOUNDS[e.type](ctx);
+    for (const e of wanted) SOUNDS[e.type](ctx, e);
   }
 
   // --- animations

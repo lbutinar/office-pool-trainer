@@ -102,8 +102,8 @@ run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap t
 **Sound and animations.** The screen marks what just happened with a short animation: a ball drops past the
 score after a pot, the player's box flashes red after a foul, the player now at the table lights up green, the
 picture fades in when a replay starts, and the winner's name grows in at the end. The sound switch at the top of
-the remote adds a short sound to each (a click for a pot, a buzz for a foul, a chime for a replay, a fanfare for
-a win). It is off until someone turns it on, for every screen and phone at once, and stays as it is after a
+the remote adds a sound to each: a pot clicks, drops into the pocket and dings (higher for a snooker colour worth
+more), a foul gets the sad trombone, a replay rewinds, and a win gets a brass fanfare. It is off until someone turns it on, for every screen and phone at once, and stays as it is after a
 restart. The sounds come out of the screen's own speaker.
 
 Players and games are kept in a SQLite database in `--data` (default `data` next to the app, ignored by git;
