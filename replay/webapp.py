@@ -6,6 +6,10 @@ updating. The buffers already hold JPEG frames, so they are sent as they are. Th
 (the fixed delay of stage 1) and `shot` (the shot being replayed, see `shot_replay.py`, in step on every
 camera).
 
+`/api/layout` is the virtual table: the cloth and the balls found in the newest table picture, told apart as
+the balls of the game on the table (see `layout.py`), which the screen draws to check that every ball is
+found and recognised.
+
 The phone remote is `/` (`static/remote.html`). It sends commands to `/api/command` and waits for changes on
 `/api/table?after=<version>`, which answers as soon as the state's version moves on (or after a while with
 the same view). The screen gets the same view in `/api/status`, and `/qr.svg` is the QR code that opens the
@@ -26,8 +30,10 @@ from typing import Protocol
 import segno
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from frames import Frame, as_jpeg
+from frames import Frame, as_jpeg, decode
+from game_kinds import GAME_KINDS
 from games import Table
+from layout import table_layout
 from shot_replay import ShotReplay
 from store import Store
 from window import ScreenWindow
@@ -193,6 +199,17 @@ def create_app(
             "table": games.view(),
             "remote_url": remote_url,
         }
+
+    @app.get("/api/layout")
+    def layout() -> dict:
+        """The virtual table: the cloth and the balls the shot detector finds in the newest table picture,
+        told apart as the balls of the game on the table. A plain function, so FastAPI runs it on a worker
+        thread and the streams don't wait for it."""
+        item = table.live_item()
+        if item is None:
+            return {"connected": False}
+        kind = GAME_KINDS[games.kind()]
+        return {"connected": True, **table_layout(decode(item), shots.detector.settings, kind)}
 
     @app.get("/api/table")
     async def table_view(after: int | None = None) -> dict:

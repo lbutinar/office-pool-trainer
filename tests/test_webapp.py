@@ -75,6 +75,28 @@ def test_mjpeg_sends_each_new_frame_once():
     assert asyncio.run(first_two()) == [mjpeg_part(a), mjpeg_part(b)]
 
 
+def test_layout_shows_the_balls_found_on_the_newest_table_picture():
+    from test_shots import STILL_BALLS, table
+
+    feed = FakeFeed("table")
+    with TestClient(create_app(feed)) as client:
+        assert client.get("/api/layout").json() == {"connected": False}  # no signal
+        feed.live = as_jpeg(table(STILL_BALLS), 95)
+        layout = client.get("/api/layout").json()
+    assert layout["connected"] and layout["cloth"] is not None
+    assert len(layout["balls"]) == 3
+    assert layout["game"]["name"] == "8-ball"  # the default kind
+    assert {"cue", "3"} <= {b["ball"] for b in layout["balls"]}  # white and red; the dark blue isn't told
+    assert len(layout["missing"]) == 16 - 2
+
+
+def test_the_kind_of_game_before_the_first_one():
+    assert parse_args([]).game == "8-ball"
+    assert parse_args(["--game", "snooker"]).game == "snooker"
+    with pytest.raises(SystemExit):
+        parse_args(["--game", "bowls"])
+
+
 def test_mjpeg_part_format():
     assert mjpeg_part(b"xyz") == b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 3\r\n\r\nxyz\r\n"
 

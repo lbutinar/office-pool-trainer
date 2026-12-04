@@ -25,6 +25,7 @@ from logging.handlers import RotatingFileHandler  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import uvicorn  # noqa: E402
+from game_kinds import KINDS  # noqa: E402
 from games import Table  # noqa: E402
 from options import (  # noqa: E402
     add_camera_options,
@@ -46,7 +47,7 @@ DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
 ANY_HOST = "0.0.0.0"  # noqa: S104
 
 KEYS = (
-    "a shot replays   d fixed delay   l live   r replay last shot   "
+    "a shot replays   d fixed delay   l live   v virtual table   r replay last shot   "
     "space skip replay   i live inset in fixed delay   f full screen on/off (keys work on the page)"
 )
 
@@ -71,6 +72,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--remote-url",
         help="address phones open for the remote, shown as a QR code (default: this PC's address on the "
         "network, found by itself)",
+    )
+    p.add_argument(
+        "--game",
+        choices=KINDS,
+        default=KINDS[0],
+        help=f"the kind of game before the first one is played, for the virtual table (default {KINDS[0]}); "
+        "after that, the game being played or set up, or the last one",
     )
     add_shot_options(p)
     args = p.parse_args(argv)
@@ -125,7 +133,7 @@ def main() -> None:
     shots = ShotReplay(ShotDetector(shot), clip, history=args.history)
     table, stroke = make_feeds(args, history=args.history, on_table_frame=shots.on_frame)
     store = Store(Path(args.data) / DB_NAME)
-    games = Table(store, shots)
+    games = Table(store, shots, default_kind=args.game)
     remote = remote_url(args.host, args.port, args.remote_url)
     app = create_app(
         table, stroke, fps=args.fps, jpeg_quality=args.jpeg_quality or 85, shots=shots, games=games,

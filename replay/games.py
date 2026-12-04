@@ -41,9 +41,10 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol
 
+from game_kinds import KINDS
 from score import FOUL_KINDS, SNOOKER_BALLS, SNOOKER_PENALTIES, Score, score
 from shots import Shot
-from store import KINDS, Game, Store, Tap
+from store import Game, Store, Tap
 
 log = logging.getLogger(__name__)
 
@@ -99,7 +100,11 @@ class Table:
         store: Store,
         shots: ShotControl | None = None,
         clock: Callable[[], float] = time.time,
+        default_kind: str = KINDS[0],
     ):
+        if default_kind not in KINDS:
+            raise ValueError(f"unknown kind of game {default_kind!r}, not one of {', '.join(KINDS)}")
+        self._default_kind = default_kind  # before the first game
         self._store = store
         self._shots = shots
         self._clock = clock
@@ -121,6 +126,18 @@ class Table:
     @property
     def state(self) -> str:
         return self._state.name
+
+    def kind(self) -> str:
+        """The kind of game on the table: the one being played or set up, else the last one played, else the
+        default (`default_kind`). The virtual table expects its balls."""
+        with self._lock:
+            s = self._state
+            if s.game is not None:
+                return s.game.kind
+            if s.setup is not None:
+                return s.setup.kind
+            last = self._store.last_game()
+            return last.kind if last is not None else self._default_kind
 
     # --- commands
 
@@ -180,7 +197,7 @@ class Table:
             self._need("idle")
             if action == "new_game":
                 last = self._store.last_game()
-                self._state = _State("setup", setup=Setup(kind=last.kind if last else KINDS[0]))
+                self._state = _State("setup", setup=Setup(kind=last.kind if last else self._default_kind))
                 return True
             last = self._store.last_game()
             if last is None:

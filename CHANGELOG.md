@@ -3,6 +3,11 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Virtual table on the screen (button *Virtual table*, key `v`): a drawing of the table with the balls the
+  app finds on it, each drawn as the ball of the game it is taken for (by its colour, and for pool whether it
+  is striped), big enough to read the numbers, with the balls not found in a tray under the table. Updated
+  twice a second, from `/api/layout`. The game is the one on the remote, else the last one, else `--game`.
+- The kinds of game and the balls of each are in one place, `replay/game_kinds.py`.
 - Deploys warn on their GitHub Actions page (*Table PC setup is out of date*) when the table PC's app task
   was set up by an older `install-app-task.ps1` and needs it run again. A deploy only restarts the task, so
   after the phone remote arrived, the table PC kept listening on itself only until the script was run again.

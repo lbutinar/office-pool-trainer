@@ -21,7 +21,6 @@ from pathlib import Path
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 DB_NAME = "pool-trainer.sqlite3"
-KINDS = ("8-ball", "9-ball", "snooker")
 NAME_LONGEST = 30
 
 

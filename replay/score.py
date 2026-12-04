@@ -21,9 +21,10 @@ from __future__ import annotations
 from bisect import bisect_right
 from dataclasses import dataclass, field
 
+from game_kinds import GAME_KINDS
 from store import Game, Tap
 
-SNOOKER_BALLS = {"red": 1, "yellow": 2, "green": 3, "brown": 4, "blue": 5, "pink": 6, "black": 7}
+SNOOKER_BALLS = {b.name: b.points for b in GAME_KINDS["snooker"].balls if b.points}  # red 1 ... black 7
 SNOOKER_PENALTIES = (4, 5, 6, 7)
 FOUL_KINDS = ("cue_ball", "no_rail", "wrong_ball", "double_hit", "other")
 
