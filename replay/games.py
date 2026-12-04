@@ -29,6 +29,12 @@ second tap name the tap they act on, so they never touch a newer tap the player 
 twice does nothing the second time; they are not checked against the version either, because every detected
 shot moves the version on. *Swap turn* is checked against it: it acts on whose turn the phone showed.
 *Replay last shot* and *Skip* work in every state and are not checked against the version.
+
+*Sound* (`{"on": true}` or `false`) also works in every state: it switches the table screen's sound effects
+on or off for every screen (0003 point 8). It is off until someone turns it on, and is saved, so it stays
+as it is after a restart. It names the value it wants rather than flipping it, so it needs no version either.
+Nor does it move the version on, so a tap sent from another phone at the same moment is never refused because
+of it; views count settings changes apart, in `settings`.
 """
 
 from __future__ import annotations
@@ -42,7 +48,7 @@ from datetime import datetime
 from typing import Protocol
 
 from game_kinds import KINDS
-from score import FOUL_KINDS, SNOOKER_BALLS, SNOOKER_PENALTIES, Score, score
+from score import FOUL_KINDS, SNOOKER_BALLS, SNOOKER_COLOURS, SNOOKER_PENALTIES, Score, score
 from shots import Shot
 from store import Game, Store, Tap
 
@@ -51,7 +57,7 @@ log = logging.getLogger(__name__)
 GAME_OVER_SECONDS = 20.0
 VERSIONED = frozenset({"new_game", "kind", "pick", "breaker", "start", "cancel", "end", "rematch", "swap"})
 SCORING = frozenset({"pot", "foul", "foul_detail", "undo", "swap"})
-ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip"}
+ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip", "sound"}
 REFUSED_IN = {"idle": "No game is on.", "setup": "A game is being set up.", "playing": "A game is on."}
 
 
@@ -112,6 +118,9 @@ class Table:
         # Starts from the time in milliseconds, so a version from before a restart is never mistaken for a
         # current one.
         self._version = int(clock() * 1000)
+        # Counts changes to settings (the sound switch). They are not part of `version`, so switching the
+        # sound never makes another phone's tap a conflict, but a remote waiting for a change still sees them.
+        self._settings = 0
         self._state = _State()
         game = store.current_game()  # a game survives a restart (a deploy)
         if game is not None:
@@ -122,6 +131,10 @@ class Table:
     @property
     def version(self) -> int:
         return self._version
+
+    @property
+    def settings(self) -> int:
+        return self._settings
 
     @property
     def state(self) -> str:
@@ -161,13 +174,17 @@ class Table:
             now = self._clock()
             before = self._state
             changed = False
+            setting = False
             try:
                 with self._store.transaction():
                     if action in VERSIONED and command.get("version") != self._version:
                         answer: dict = {"ok": False, "conflict": True}
                     else:
                         try:
-                            changed = self._apply(action, command, now)
+                            if action == "sound":
+                                setting = self._switch_sound(command)
+                            else:
+                                changed = self._apply(action, command, now)
                             answer = {"ok": True}
                         except Refused as refused:
                             answer = {"ok": False, "error": str(refused)}
@@ -177,6 +194,8 @@ class Table:
                 raise
             if changed:
                 self._version += 1
+            if setting:
+                self._settings += 1
             if not answer["ok"]:
                 log.info("remote %s: %s", action, answer.get("error", "conflict"))
             return answer
@@ -192,7 +211,6 @@ class Table:
             if self._shots is not None:
                 self._shots.skip()
             return False
-
         if action in ("new_game", "rematch"):
             self._need("idle")
             if action == "new_game":
@@ -334,6 +352,20 @@ class Table:
                 self._store.add_shot(game.id, max(start, game.started_at), end)
             self._version += 1
 
+    def _switch_sound(self, c: dict) -> bool:
+        """The sound switch. Returns whether it changed. Raises Refused before writing anything."""
+        on = c.get("on")
+        if type(on) is not bool:
+            raise Refused("Sound on or off?")
+        if on == self._sound():
+            return False
+        self._store.set_setting("sound", "on" if on else "off")
+        log.info("sound %s", "on" if on else "off")
+        return True
+
+    def _sound(self) -> bool:
+        return self._store.setting("sound", "off") == "on"
+
     def _need(self, state: str) -> None:
         now = self._state.name
         if now != state:
@@ -373,13 +405,20 @@ class Table:
             names = {p.id: p.name for p in players}
             view: dict = {
                 "version": self._version,
+                "settings": self._settings,
                 "state": s.name,
                 "kinds": list(KINDS),
+                # The snooker balls in order, with points and colour: the remote's buttons, the screen's pots.
+                "snooker_balls": [
+                    {"ball": ball, "points": points, "colour": SNOOKER_COLOURS[ball]}
+                    for ball, points in SNOOKER_BALLS.items()
+                ],
                 "players": [{"id": p.id, "name": p.name} for p in players],
                 "setup": None,
                 "game": None,
                 "last": None,
                 "game_over": False,
+                "sound": self._sound(),
             }
             if s.setup is not None:
                 setup = s.setup

@@ -6,6 +6,8 @@
 // restarts; the page reconnects and reloads itself so new page code is picked up.
 // Under the table, the strip shows what the table is doing (games.py): a QR code for the phone remote while
 // it is free, the game being set up, the players and today's tally during a game, and the result after it.
+// What just happened (a pot, a foul, a replay, a win) gets a short animation, and a sound if the remote's
+// sound switch is on (effects.js).
 "use strict";
 
 const POLL_MS = 250; // a replay starts at most this long after the server found the shot
@@ -452,6 +454,29 @@ function renderStrip(status) {
   if (clock && t.game) clock.textContent = minutes(t.game.elapsed);
 }
 
+// --- Sounds and animations for what changed since the last status (effects.js), on the strip just drawn.
+
+function showEffects(events, status) {
+  const shown = events.filter((e) => e.type !== "replay" || shotReplay(status)); // not in fixed delay or live
+  if (status.table.sound) {
+    Effects.preload(status.sounds);
+    Effects.play(shown, status.sounds);
+  }
+  const boxes = strip.querySelectorAll(".game > .player"); // in the order of the game's players
+  for (const e of shown) {
+    const box = boxes[e.side];
+    switch (e.type) {
+      case "replay": Effects.restart(panels.main, "fade"); break;
+      case "pot": Effects.dropBall(box, e.colour); break;
+      case "foul": Effects.restart(box, "foul"); break;
+      case "score": Effects.countUp(box && box.querySelector(".score"), e.from, e.to); break;
+      case "turn": Effects.restart(box, "turn-in"); break;
+      case "win": Effects.restart(strip.querySelector(".over .who"), "win"); break;
+      default: break;
+    }
+  }
+}
+
 // --- Replay bar: how far the replay is, moved smoothly between status updates.
 
 let bar = null; // { position, duration, at } of the replay shown, or null
@@ -477,7 +502,12 @@ function drawProgress() {
   requestAnimationFrame(drawProgress);
 }
 
+// Whether the last poll got no answer. The first status after that is not compared with the one before the
+// gap, or everything that happened meanwhile (a pot and the win, say) would play at once.
+let offline = false;
+
 function goOffline() {
+  offline = true;
   $("#offline").hidden = false;
   for (const img of document.querySelectorAll("img")) setStream(img, null);
   showProgress(null);
@@ -493,9 +523,12 @@ async function poll() {
       return;
     }
     started = status.started;
+    const before = offline ? null : last;
+    offline = false;
     last = status;
     $("#offline").hidden = true;
     render(status);
+    showEffects(Effects.changes(before, status), status);
   } catch {
     goOffline();
   } finally {

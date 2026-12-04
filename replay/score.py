@@ -25,6 +25,17 @@ from game_kinds import GAME_KINDS
 from store import Game, Tap
 
 SNOOKER_BALLS = {b.name: b.points for b in GAME_KINDS["snooker"].balls if b.points}  # red 1 ... black 7
+# How each snooker ball looks on the remote's buttons and the screen's strip. The table status sends both
+# (`snooker_balls`), so the browser pages keep no copy of the balls of their own.
+SNOOKER_COLOURS = {
+    "red": "#c0262d",
+    "yellow": "#e9c822",
+    "green": "#1f7a3a",
+    "brown": "#7a4a24",
+    "blue": "#2457c5",
+    "pink": "#e98bb0",
+    "black": "#111111",
+}
 SNOOKER_PENALTIES = (4, 5, 6, 7)
 FOUL_KINDS = ("cue_ball", "no_rail", "wrong_ball", "double_hit", "other")
 

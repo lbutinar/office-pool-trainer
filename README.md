@@ -99,6 +99,22 @@ the table passes to the other player. The screen marks the player at the table w
 run (break in snooker). If the app missed a shot or saw one that wasn't, *Swap turn* puts it right (see
 [decision record 0003](docs/decisions/0003-table-screen-layout-turns-and-rating.md), point 6).
 
+**Sound and animations.** The screen marks what just happened with a short animation: a ball drops past the
+score after a pot, the player's box flashes red after a foul, the player now at the table lights up green, the
+picture fades in when a replay starts, and the winner's name grows in at the end. The sound switch at the top of
+the remote adds a sound to each: a pot clicks, drops into the pocket and dings (higher for a snooker colour worth
+more), a foul gets the sad trombone, a replay rewinds, and a win gets a brass fanfare. It is off until someone
+turns it on, for every screen and phone at once, and stays as it is after a restart. The sounds come out of the
+screen's own speaker.
+
+**Sounds of your own.** Put a sound file in the `sounds` folder inside `--data` and the screen plays it instead
+of its own sound, within a few seconds and without a restart. Name it after the moment: `pot`, `foul`,
+`replay`, `win` or `sound-on` (the switch turned on), as `.mp3`, `.ogg`, `.wav` or `.m4a`, for example
+`foul.mp3`. In snooker a `pot` file plays a step higher for every point the ball is worth, so a black sounds
+brighter than a red. Delete the file to get the built-in sound back. Sound files never go in git: this repo is public,
+and a clip from the web usually comes with no right to publish it. On the table PC the folder is
+`C:\apps\office-pool-trainer\data\sounds` (see [docs/deployment.md](docs/deployment.md#sounds-of-your-own)).
+
 Players and games are kept in a SQLite database in `--data` (default `data` next to the app, ignored by git;
 the table PC keeps it in `C:\apps\office-pool-trainer\data`). Phones only reach the remote when the app
 listens on the network (`--host 0.0.0.0`, which the table PC's task does).
@@ -135,6 +151,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--host`, `--port` | Where the web app listens (default `127.0.0.1:8000`, this PC only; `--host 0.0.0.0` lets phones in) |
 | `--data` | Folder for the database of players and games (default `data` next to the app) |
 | `--remote-url` | The address in the QR code, if the one the app finds by itself is wrong |
+| `--sounds` | Folder of sound files of your own, such as `foul.mp3` (default `sounds` in `--data`) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
 The controls bar along the top of the screen has shot replays, fixed delay, live, virtual table, the live

@@ -100,3 +100,10 @@ def test_the_database_refuses_impossible_games(store):
         store.start_game("darts", ana, bor, ana, now=1.0)
     with pytest.raises(sqlite3.IntegrityError):
         store.start_game("8-ball", ana, 999, ana, now=1.0)
+
+
+def test_settings_have_a_default_until_saved(store):
+    assert store.setting("sound") is None and store.setting("sound", "off") == "off"
+    store.set_setting("sound", "on")
+    store.set_setting("sound", "off")
+    assert store.setting("sound", "on") == "off"

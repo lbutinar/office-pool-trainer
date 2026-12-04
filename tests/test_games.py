@@ -7,6 +7,7 @@ from datetime import datetime
 
 import pytest
 from games import GAME_OVER_SECONDS, Table, start_of_day
+from score import SNOOKER_BALLS
 from shots import Shot
 from store import DB_NAME, Store
 
@@ -283,6 +284,34 @@ def test_replay_and_skip_work_in_any_state_without_a_version(table, shots):
     assert table.version == v  # replays don't change the game
 
 
+def test_sound_is_off_until_switched_on_and_stays_after_a_restart(table, store, shots, clock):
+    assert table.view()["sound"] is False
+    v, n = table.version, table.settings
+    ok(send(table, "sound", version=0, on=True))  # any state, no version needed
+    assert table.view()["sound"] is True and table.view()["settings"] == n + 1
+    ok(send(table, "sound", on=True))  # already on: nothing changes
+    assert table.settings == n + 1
+    assert table.version == v  # the game didn't change, so no other phone's tap is refused for it
+    start(table, "Ana", "Bor")
+    ok(send(table, "sound", version=0, on=False))
+    ok(send(table, "sound", on=True))
+    assert Table(store, shots, clock=clock).view()["sound"] is True
+
+
+def test_a_tap_sent_while_another_phone_switches_the_sound_still_counts(table):
+    seen = table.version  # both phones show the set-up
+    ok(send(table, "sound", on=True))  # phone B
+    ok(send(table, "new_game", version=seen))  # phone A, from the view it had: not a conflict
+    assert table.state == "setup"
+
+
+@pytest.mark.parametrize("on", [None, "yes", 1])
+def test_sound_needs_on_or_off(table, on):
+    args = {} if on is None else {"on": on}
+    assert send(table, "sound", **args) == {"ok": False, "error": "Sound on or off?"}
+    assert table.view()["sound"] is False
+
+
 @pytest.mark.parametrize(
     "command",
     [
@@ -451,6 +480,12 @@ def test_a_foul_gets_its_kind_with_a_second_tap(table):
     assert not send(table, "foul_detail", tap=pot, kind="other")["ok"]
     ok(send(table, "undo", tap=tap))
     assert not send(table, "foul_detail", tap=tap, kind="other")["ok"]
+
+
+def test_the_view_sends_the_snooker_balls_with_points_and_colour(table):
+    balls = table.view()["snooker_balls"]
+    assert [b["ball"] for b in balls] == list(SNOOKER_BALLS)  # in order: the remote's buttons
+    assert all(b["points"] == SNOOKER_BALLS[b["ball"]] and b["colour"].startswith("#") for b in balls)
 
 
 def test_snooker_scores_points_by_ball_and_penalty(table):

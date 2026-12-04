@@ -29,7 +29,8 @@ body {
   gap: 14px;
 }
 
-header { display: grid; gap: 2px; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+header > div { display: grid; gap: 2px; min-width: 0; }
 header .over {
   margin: 0;
   font-size: 12px;
@@ -134,16 +135,13 @@ form.name button { width: auto; justify-content: center; background: var(--go); 
 button.pot { min-height: 72px; background: var(--go); font-size: 18px; }
 button.foul { color: var(--danger); }
 
-/* Snooker: a button per ball, in its colour, with its points. */
+/* Snooker: a button per ball, with its points, in its colour (`--ball`, from the table status). */
 .balls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.balls button { min-height: 48px; padding: 0; border-radius: 999px; font-size: 17px; color: #fff; }
-.balls .red { grid-column: 1 / -1; background: #c0262d; }
-.balls .yellow { background: #e9c822; color: #000; }
-.balls .green { background: #1f7a3a; }
-.balls .brown { background: #7a4a24; }
-.balls .blue { background: #2457c5; }
-.balls .pink { background: #e98bb0; color: #000; }
-.balls .black { background: #000; border: 1px solid var(--line); }
+.balls button { min-height: 48px; padding: 0; border-radius: 999px; font-size: 17px; color: #fff; background: var(--ball); }
+.balls .red { grid-column: 1 / -1; }
+.balls .yellow,
+.balls .pink { color: #000; }
+.balls .black { border: 1px solid var(--line); }
 
 .detail { display: grid; gap: 8px; }
 .last {
@@ -164,6 +162,21 @@ button.foul { color: var(--danger); }
   color: var(--muted);
 }
 .last button { width: auto; min-height: 44px; justify-content: center; border: 1px solid var(--line); }
+
+/* The sound switch: small, top right, and only lit up while the table screen makes sounds. */
+#sound {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+#sound[aria-pressed="true"] { border-color: var(--live); color: var(--live); }
+#sound[hidden] { display: none; }
 
 #note { margin: 0; min-height: 1.3em; color: var(--replay); font-size: 14px; }
 #offline {
