@@ -21,7 +21,7 @@ and costs a few milliseconds per frame.
 from __future__ import annotations
 
 import collections
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -66,10 +66,13 @@ class Shot:
 
 @dataclass(frozen=True)
 class Balls:
-    """The balls found in one picture: their centres (pixels in the small picture) and their usual width."""
+    """The balls found in one picture: their centres (pixels in the small picture), their usual width, how
+    white each one is (for the cue ball's trail, see trails.py) and the small picture's width."""
 
     centres: np.ndarray  # shape (n, 2)
     width: float  # median ball width in pixels, 0 when no ball was found
+    whiteness: np.ndarray = field(default_factory=lambda: np.zeros(0))  # shape (n,), 0 to 1
+    picture_width: int = 0
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -100,6 +103,12 @@ def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
     return cloth.astype(np.uint8) * 255
 
 
+def whiteness(hsv: np.ndarray) -> float:
+    """How white some pixels are, 0 to 1: bright and without colour. The cue ball is the whitest ball."""
+    pixels = hsv.reshape(-1, 3).astype(np.float32) / 255
+    return float(np.mean(pixels[:, 2] * (1 - pixels[:, 1])))
+
+
 def find_balls(frame: Frame, s: ShotSettings) -> Balls:
     """The balls on the cloth in one camera picture."""
     hsv = cv2.cvtColor(shrink(frame, s.width), cv2.COLOR_BGR2HSV)
@@ -117,11 +126,11 @@ def find_balls(frame: Frame, s: ShotSettings) -> Balls:
     kernel = np.ones((3, 3), np.uint8)
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     from_edge = cv2.distanceTransform(inside, cv2.DIST_L2, 3)
-    count, _, stats, centroids = cv2.connectedComponentsWithStats(holes)
+    count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
-    centres, widths = [], []
+    centres, widths, white = [], [], []
     for i in range(1, count):
-        _, _, bw, bh, area = stats[i]
+        bx, by, bw, bh, area = stats[i]
         width = float(np.sqrt(4 * area / np.pi))  # of a circle with the same area
         if (
             smallest <= width <= largest
@@ -131,9 +140,11 @@ def find_balls(frame: Frame, s: ShotSettings) -> Balls:
         ):
             centres.append(centroids[i])
             widths.append(width)
+            box = (slice(by, by + bh), slice(bx, bx + bw))
+            white.append(whiteness(hsv[box][labels[box] == i]))
     if not centres:
         return NO_BALLS
-    return Balls(np.array(centres), float(np.median(widths)))
+    return Balls(np.array(centres), float(np.median(widths)), np.array(white), hsv.shape[1])
 
 
 def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
@@ -191,6 +202,7 @@ class ShotDetector:
         self._tracker = BallTracker(self.settings)
         self._start: float | None = None  # first frame with a moving ball of the shot under way
         self._last_motion = 0.0  # last frame with a moving ball of the shot under way
+        self.found = NO_BALLS  # the balls in the last frame (for the trails, see trails.py)
         self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
         self.moving_balls = 0  # balls that moved in the last frame, for tuning
 
@@ -201,6 +213,7 @@ class ShotDetector:
 
     def update(self, t: float, frame: Frame) -> Shot | None:
         balls, moved = self._tracker.measure(t, frame)
+        self.found = balls
         self.balls = len(balls)
         if moved is None:  # nothing to compare with: start afresh
             self._start = None

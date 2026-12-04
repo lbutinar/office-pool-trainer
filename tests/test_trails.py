@@ -1,0 +1,211 @@
+import numpy as np
+import pytest
+from frames import as_jpeg, decode
+from shot_replay import ClipSettings, ShotReplay
+from shots import Balls, Shot, ShotDetector, ShotSettings, find_balls
+from sources import TestPatternSource
+from test_shot_replay import FakeTime
+from test_shots import FPS, RED, STILL_BALLS, WHITE, rolling, still, stopped, table
+from trails import CUE_COLOUR, OTHER_COLOUR, Trails, mark_cue_ball
+
+PICTURE = 520  # pixels: the width of the small picture the balls are found on
+BALL = 12.0  # pixels
+
+
+def balls(*found: tuple[float, float, float]) -> Balls:
+    """Balls at (x, y) pixels in the small picture, with how white each is."""
+    centres = np.array([(x, y) for x, y, _ in found], float).reshape(-1, 2)
+    return Balls(centres, BALL, np.array([w for _, _, w in found], float), PICTURE)
+
+
+def play(trails: Trails, frames: list[Balls], start: float = 0.0) -> float:
+    """Add `frames` at 30 fps from `start`; the time of the last one."""
+    t = start
+    for i, found in enumerate(frames):
+        t = start + i / FPS
+        trails.add(t, found)
+    return t
+
+
+def test_the_white_ball_is_the_whitest():
+    found = find_balls(table([(150, 120, RED), (420, 100, WHITE)]), ShotSettings())
+    red, white = sorted(zip(found.centres[:, 0], found.whiteness, strict=True))
+    assert white[1] > 0.8 and red[1] < 0.3
+    assert found.picture_width == PICTURE
+
+
+def test_only_balls_that_rolled_get_a_trail_and_the_cue_ball_is_white():
+    trails = Trails()
+    # The cue ball rolls 200 px to the right in 1 s and hits a red, which rolls on; a yellow stays put but
+    # jitters a little.
+    frames = []
+    for i in range(30):
+        cue = (100 + 200 * i / 30, 200, 0.85)
+        red = (305 + 4 * max(0, i - 15), 200, 0.15)
+        yellow = (400 + 0.3 * (i % 2), 100, 0.3)
+        frames.append(balls(cue, red, yellow))
+    end = play(trails, frames)
+    paths = trails.paths(0.0, end)
+    assert [p.cue for p in paths] == [False, True]  # the red, then the cue ball on top
+    red, cue = paths
+    assert cue.points[0] == pytest.approx([100 / PICTURE, 200 / PICTURE])
+    assert cue.points[-1][0] == pytest.approx((100 + 200 * 29 / 30) / PICTURE)
+    assert red.points[-1][0] == pytest.approx((305 + 4 * 14) / PICTURE)
+
+
+def test_a_trail_runs_from_the_clips_start_to_the_moment_shown():
+    trails = Trails()
+    end = play(trails, [balls((100 + 5 * i, 200, 0.85)) for i in range(60)])  # 2 s, 150 px a second
+    (path,) = trails.paths(1.0, 1.5)
+    assert (path.start, path.end) == pytest.approx((1.0, 1.5))
+    assert path.points[0][0] == pytest.approx(250 / PICTURE)
+    assert trails.paths(0.0, 0.05) == []  # not a ball's width yet
+    assert len(trails.paths(0.0, end)[0].points) == 60
+
+
+def test_a_ball_hidden_for_a_moment_keeps_its_trail():
+    trails = Trails()
+    frames = [balls((100 + 5 * i, 200, 0.85), (300, 300, 0.2)) for i in range(60)]
+    for i in range(20, 29):  # under an arm for 0.3 s
+        frames[i] = balls((300, 300, 0.2))
+    play(trails, frames)
+    (path,) = trails.paths(0.0, 2.0)
+    assert path.cue and len(path.points) == 51
+
+
+def test_pieces_of_the_cue_balls_track_are_all_white():
+    # Lost for longer than a track lasts, the cue ball leaves two tracks: both are its.
+    trails = Trails()
+    frames = [balls((100 + 5 * i, 200, 0.85 - 0.05 * (i >= 40)), (300, 100 + 3 * i, 0.5)) for i in range(60)]
+    for i in range(20, 40):
+        frames[i] = balls((300, 100 + 3 * i, 0.5))
+    play(trails, frames)
+    paths = trails.paths(0.0, 2.0)
+    assert sorted(len(p.points) for p in paths if p.cue) == [20, 20]
+    assert [len(p.points) for p in paths if not p.cue] == [60]  # a pink, rolling all the while
+
+
+def test_no_white_trail_without_a_white_ball():
+    trails = Trails()
+    play(trails, [balls((100 + 5 * i, 200, 0.2)) for i in range(30)])
+    assert [p.cue for p in trails.paths(0.0, 1.0)] == [False]
+    assert mark_cue_ball([]) == []
+
+
+def test_tracks_are_kept_as_long_as_the_pictures():
+    trails = Trails(keep=2.0)
+    play(trails, [balls((100 + 5 * i, 200, 0.85)) for i in range(30)])  # rolls until 0.97 s
+    play(trails, [balls((400, 300, 0.2))] * 45, start=1.0)  # until 2.47 s
+    assert len(trails.paths(0.0, 10.0)) == 1
+    play(trails, [balls((400, 300, 0.2))] * 30, start=2.5)  # until 3.47 s: the rolling ball is gone
+    assert trails.paths(0.0, 10.0) == []
+
+
+def test_trails_are_drawn_over_a_copy():
+    trails = Trails()
+    play(trails, [balls((100 + 5 * i, 200, 0.85), (100, 100 + 5 * i, 0.2)) for i in range(30)])
+    frame = np.zeros((370 * 2, PICTURE * 2, 3), np.uint8)  # the camera's picture is twice the small one
+    drawn = trails.draw(frame, trails.paths(0.0, 1.0))
+    assert not frame.any()
+    assert (drawn[400, 400] > 150).all()  # the cue ball's trail, white, at (200, 200) in the small picture
+    assert drawn[200, 200].argmax() == 2 and drawn[200, 200][0] < 50  # the other's, orange
+    assert tuple(drawn[0, 0]) == (0, 0, 0)
+    assert CUE_COLOUR != OTHER_COLOUR
+    assert trails.draw(frame, []) is frame
+
+
+def test_the_replay_shows_the_trails_on_the_table_camera():
+    shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5, longest=10.0))
+    pictures = still(1) + rolling(3) + stopped(2)  # the white ball rolls from x 100 to 400 along y 200
+    for i, frame in enumerate(pictures):
+        shots.on_frame(i / FPS, frame)
+    shots.add(Shot(1.0, 4.0), now=6.0)  # replays 0.0 to 4.5
+    picture = as_jpeg(table(STILL_BALLS))
+    assert shots.moment(6.5) == (0.0, 0.5)
+    assert shots.with_trails(picture, shots.moment(6.5)) is picture  # 0.5 s in: no ball has rolled yet
+    drawn = decode(shots.with_trails(picture, shots.moment(10.0)))  # 4 s in: rolled to the end
+    assert drawn[200, 250].min() > 200 > decode(picture)[200, 250].min()  # white along the way
+    assert np.abs(drawn[120, 150].astype(int) - decode(picture)[120, 150]).max() < 20  # the red stayed put
+    assert shots.with_trails(picture, None) is picture  # not a picture of the replay
+    shots.skip()
+    assert shots.moment(10.0) is None
+    assert ShotReplay(trails=False).with_trails(picture, (0.0, 4.0)) is picture
+
+
+def test_at_a_collision_each_ball_keeps_its_own_track():
+    # A stun shot: the cue ball runs into the red and stops on the spot next to it; the red rolls on. While
+    # they touch, neither is found.
+    trails = Trails()
+    frames = [balls((100 + 18 * i, 200, 0.85), (300, 200, 0.15)) for i in range(10)]
+    frames.append(balls())
+    frames += [balls((288, 200, 0.85), (300 + 18 * (i - 10), 200, 0.15)) for i in range(11, 21)]
+    end = play(trails, frames)
+    red, cue = trails.paths(0.0, end)
+    assert cue.cue and not red.cue
+    assert cue.points[0][0] == pytest.approx(100 / PICTURE) and cue.points[-1][0] == pytest.approx(
+        288 / PICTURE
+    )
+    assert red.points[0][0] == pytest.approx(300 / PICTURE) and red.points[-1][0] == pytest.approx(
+        480 / PICTURE
+    )
+
+
+def test_a_hidden_ball_is_not_joined_to_another_ball_far_from_its_way():
+    # The cue ball rolls under an arm for 0.33 s; meanwhile another ball shows up from under it, off to the
+    # side. The cue ball's track waits for the cue ball instead of jumping to it.
+    trails = Trails()
+    frames = []
+    for i in range(26):
+        found = [] if 6 <= i < 16 else [(100 + 18 * i, 200, 0.85)]
+        if i >= 13:
+            found.append((150, 330, 0.85))
+        frames.append(balls(*found))
+    end = play(trails, frames)
+    (path,) = trails.paths(0.0, end)  # the other ball stayed put
+    assert path.cue and len(path.points) == 16
+    assert np.allclose(path.points[:, 1], 200 / PICTURE)
+
+
+def test_positions_are_kept_only_as_long_as_the_pictures():
+    trails = Trails(keep=2.0)
+    play(trails, [balls((400, 300, 0.2))] * 150 + [balls((400, 300, 0.8))] * 150)  # 10 s, still
+    (track,) = trails._tracks
+    assert len(track.times) == 61 and track.whiteness == pytest.approx(0.8)
+
+
+def test_a_stripe_is_not_the_cue_ball_when_the_white_one_is_on_the_table():
+    # The cue ball is not found while it rolls (blurred); a mostly white stripe rolls too.
+    trails = Trails()
+    play(trails, [balls((420, 100, 0.9), (100 + 5 * i, 200, 0.55)) for i in range(30)])
+    assert [p.cue for p in trails.paths(0.0, 1.0)] == [False]
+
+
+def test_a_fast_ball_gets_its_trail_from_the_first_frame():
+    # A break: the cue ball rolls 5 ball widths a frame (8.5 m/s), further than a ball seen once could have
+    # rolled at the old speed limit.
+    trails = Trails()
+    end = play(trails, [balls((50 + 60 * i, 200, 0.85)) for i in range(8)])
+    (path,) = trails.paths(0.0, end)
+    assert path.cue and len(path.points) == 8
+
+
+def test_without_a_limit_on_the_pictures_all_positions_are_kept():
+    trails = Trails(keep=None)
+    play(trails, [balls((400, 300, 0.2))] * 300)  # 10 s
+    (track,) = trails._tracks
+    assert len(track.times) == 300
+    assert ShotReplay(history=None).trails.keep is None
+
+
+def test_a_failure_in_the_trails_does_not_stop_the_shots(monkeypatch):
+    t = FakeTime()
+    source = TestPatternSource(320, 180, 15, t.clock, t.sleep, first=1.0, period=20.0)
+    shots = ShotReplay(ShotDetector(ShotSettings(still=1.0)), clock=t.clock)
+
+    def broken(t: float, found: Balls) -> None:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(shots.trails, "add", broken)
+    while t.now < 6.0:  # the ball rolls for 2.5 s; 1 s after it stops the shot is over
+        shots.on_frame(t.now, source.read())
+    assert shots.status(t.now)["shots"] == 1
