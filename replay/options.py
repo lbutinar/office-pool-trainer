@@ -227,6 +227,16 @@ def shot_settings(args: argparse.Namespace) -> tuple[ShotSettings, ClipSettings]
     return ShotSettings(**values), clip
 
 
+def table_camera_key(args: argparse.Namespace) -> str:
+    """The options that shape the table picture, as text. The table locked in place (table_area.py) is learnt
+    again when this changes."""
+    return (
+        f"size={args.width}x{args.height} rotate={args.rotate} crop={args.crop} straighten={args.straighten} "
+        f"lens={args.lens_focal:g}@{args.lens_centre[0]:g},{args.lens_centre[1]:g} tilt={args.tilt:g} "
+        f"shot-width={args.shot_width}"
+    )
+
+
 def make_feed(
     name: str,
     spec: str,

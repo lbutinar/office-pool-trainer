@@ -1,0 +1,132 @@
+import json
+
+import cv2
+import numpy as np
+from layout import table_layout
+from options import table_camera_key
+from shots import ShotSettings
+from table_area import LEARN_SECONDS, LEARN_STEP, TableArea, TableLearner, TableLock
+from test_shots import BOTTOM, FLOOR, LEFT, RIGHT, STILL_BALLS, TOP, H, W, table
+from web import parse_args
+
+CAMERA = "crop=(460, 290, 1040, 740) straighten=1.0"
+
+
+def learn(lock: TableLock, frames, start: float = 0.0, step: float = LEARN_STEP):
+    """Feed `frames` one every `step` seconds; the table once learnt, else None."""
+    area = None
+    for i, frame in enumerate(frames):
+        area = lock.update(start + i * step, frame)
+    return area
+
+
+def samples(n: int = round(LEARN_SECONDS / LEARN_STEP), **extra) -> list[np.ndarray]:
+    return [table(STILL_BALLS, **extra) for _ in range(n)]
+
+
+def near_the_cushions(box) -> bool:
+    x, y, w, h = box
+    # The cushions are near enough the cloth's colour to count, so the table reaches over them (8 px).
+    return all(abs(a - b) <= 10 for a, b in ((x, LEFT), (y, TOP), (x + w, RIGHT), (y + h, BOTTOM)))
+
+
+def test_the_table_is_learnt_from_ten_seconds_of_pictures():
+    lock = TableLock(ShotSettings())
+    assert learn(lock, samples()[:-1]) is None  # one picture short
+    area = lock.update(LEARN_SECONDS, table(STILL_BALLS))
+    assert area is not None and near_the_cushions(area.box)
+    assert area.size == (W, H)
+    assert area.mask[200, 260] == 255 and area.mask[5, 5] == 0
+
+
+def test_pictures_closer_together_than_the_step_are_not_counted_twice():
+    learner = TableLearner(ShotSettings())
+    frames = [table() for _ in range(300)]  # 10 s at 30 fps: only every 15th is taken
+    learnt = [learner.add(i / 30, f) for i, f in enumerate(frames)]
+    assert all(a is None for a in learnt[:-15])
+    assert sum(a is not None for a in learnt) == 1
+
+
+def test_something_blue_against_the_rail_for_a_while_does_not_join_the_table():
+    # Someone in jeans leans on the rail for 4 of the 10 seconds.
+    frames = samples(8, jeans=260) + samples(12)
+    area = learn(TableLock(ShotSettings()), frames)
+    assert area is not None and near_the_cushions(area.box)
+
+
+def test_the_locked_table_does_not_move():
+    lock = TableLock(ShotSettings())
+    area = learn(lock, samples())
+    later = [table(STILL_BALLS, jeans=260) for _ in range(40)]  # 20 s of blue jeans against the rail
+    assert all(lock.update(LEARN_SECONDS + i * LEARN_STEP, f) is area for i, f in enumerate(later))
+
+
+def test_no_table_is_learnt_from_a_dark_picture():
+    dark = [np.full((H, W, 3), FLOOR, np.uint8) for _ in range(20)]  # one colour all over: no table
+    lock = TableLock(ShotSettings())
+    assert learn(lock, dark) is None and lock.area is None
+    assert learn(lock, samples(), start=20.0) is not None  # and it keeps looking
+
+
+def test_the_table_is_saved_and_loaded_on_the_next_start(tmp_path):
+    path = tmp_path / "table.json"
+    first = TableLock(ShotSettings(), path, CAMERA)
+    area = learn(first, samples())
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["camera"] == CAMERA and saved["size"] == [W, H]
+    again = TableLock(ShotSettings(), path, CAMERA)
+    assert again.area is not None and again.area.box == area.box
+    assert again.update(0.0, table()) is again.area  # locked from the first picture
+    assert np.array_equal(again.area.mask, area.mask)
+
+
+def test_the_table_is_learnt_again_when_the_camera_options_change(tmp_path):
+    path = tmp_path / "table.json"
+    learn(TableLock(ShotSettings(), path, CAMERA), samples())
+    other = TableLock(ShotSettings(), path, "crop=(400, 290, 1100, 740) straighten=1.0")
+    assert other.area is None
+    assert learn(other, samples()) is not None
+    assert json.loads(path.read_text(encoding="utf-8"))["camera"] == other.camera
+
+
+def test_a_damaged_file_is_learnt_again(tmp_path):
+    path = tmp_path / "table.json"
+    path.write_text("{not json", encoding="utf-8")
+    lock = TableLock(ShotSettings(), path, CAMERA)
+    assert lock.area is None
+    assert learn(lock, samples()) is not None
+    assert TableLock(ShotSettings(), path, CAMERA).area is not None
+
+
+def test_a_picture_of_another_size_is_learnt_again():
+    lock = TableLock(ShotSettings())
+    learn(lock, samples())
+    smaller = [cv2.resize(f, (W, H - 40)) for f in samples()]
+    assert lock.update(100.0, smaller[0]) is None  # not this table any more
+    area = learn(lock, smaller[1:] + smaller[:1], start=101.0)
+    assert area is not None and area.size == (W, H - 40)
+
+
+def test_the_virtual_table_draws_the_locked_table():
+    area = TableArea.of_frame(cv2.cvtColor(table(), cv2.COLOR_BGR2HSV), ShotSettings())
+    frame = table(STILL_BALLS, jeans=260)
+    loose = table_layout(frame, ShotSettings())
+    steady = table_layout(frame, ShotSettings(), table=area)
+    assert not loose["locked"] and steady["locked"]
+    assert loose["cloth"]["box"][3] > steady["cloth"]["box"][3]  # the jeans joined the table taken alone
+    assert steady["cloth"]["box"] == list(area.box)
+    assert sorted((round(b["x"]), round(b["y"])) for b in steady["balls"]) == [
+        (150, 120),
+        (350, 250),
+        (420, 100),
+    ]
+
+
+def test_the_camera_key_changes_with_the_options_that_shape_the_picture():
+    base = table_camera_key(parse_args(["--crop", "460,290,1040,740", "--straighten"]))
+    assert base == table_camera_key(
+        parse_args(["--crop", "460,290,1040,740", "--straighten", "--port", "8001"])
+    )
+    assert base != table_camera_key(parse_args(["--crop", "460,290,1000,740", "--straighten"]))
+    assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740"]))
+    assert base != table_camera_key(parse_args(["--crop", "460,290,1040,740", "--straighten", "--tilt", "2"]))

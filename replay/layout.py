@@ -2,8 +2,9 @@
 
 The screen's *Virtual table* view (key `v`) draws a plain table with the balls the app finds on it, so anyone
 can check at a glance that every ball is found and told apart: set the balls up and compare. It uses the shot
-detector's own steps and settings (see shots.py): the cloth is the largest patch of cloth colour, and the
-balls are the blobs `find_balls` keeps.
+detector's own steps and settings (see shots.py): the cloth is the table the detector locked in place
+(table_area.py; until it is learnt, the largest patch of cloth colour in this picture), and the balls are the
+blobs `find_balls` keeps on it.
 
 Which ball is which comes from the kind of game being played (see game_kinds.py). The camera can't read the
 numbers, so each ball is told by its colour and by how much of it is white: almost all of the cue ball, about
@@ -22,7 +23,8 @@ import cv2
 import numpy as np
 from frames import Frame
 from game_kinds import BallType, GameKind
-from shots import Balls, ShotSettings, cloth_mask, find_balls, shrink
+from shots import Balls, ShotSettings, find_balls, shrink
+from table_area import TableArea
 
 OUTLINE_DETAIL = 0.005  # how closely the cloth's outline follows its edge, as a share of its length
 BALL_CORE = 0.42  # the share of a ball's width, round its centre, that is measured (not its blurry edge)
@@ -101,20 +103,13 @@ def tell_balls(
     return told, [t.name for t, n in zip(types, left, strict=True) for _ in range(n)]
 
 
-def cloth_layout(small: Frame, s: ShotSettings) -> dict | None:
-    """The cloth's outline, bounding box and colour in the small picture, or None when there is none."""
-    mask = cloth_mask(cv2.cvtColor(small, cv2.COLOR_BGR2HSV), s)
-    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
-        return None
-    table = max(contours, key=cv2.contourArea)
-    outline = cv2.approxPolyDP(table, OUTLINE_DETAIL * cv2.arcLength(table, True), True)
-    inside = np.zeros_like(mask)
-    cv2.drawContours(inside, [table], -1, 255, -1)
+def cloth_layout(small: Frame, table: TableArea) -> dict:
+    """The cloth's outline, bounding box and colour in the small picture."""
+    outline = cv2.approxPolyDP(table.outline, OUTLINE_DETAIL * cv2.arcLength(table.outline, True), True)
     return {
         "outline": outline.reshape(-1, 2).tolist(),
-        "box": list(cv2.boundingRect(table)),
-        "colour": hex_colour(np.median(small[(mask > 0) & (inside > 0)], axis=0)),
+        "box": list(table.box),
+        "colour": hex_colour(np.median(small[table.mask > 0], axis=0)),
     }
 
 
@@ -156,21 +151,28 @@ def kind_layout(kind: GameKind) -> dict:
     }
 
 
-def table_layout(frame: Frame, s: ShotSettings, kind: GameKind | None = None) -> dict:
+def table_layout(
+    frame: Frame, s: ShotSettings, kind: GameKind | None = None, table: TableArea | None = None
+) -> dict:
     """The cloth and the balls found in `frame`, as JSON for the screen.
 
     `picture` is the small picture's [width, height]. `cloth` is None when no cloth was found, else its
     `outline` (points), bounding `box` [x, y, width, height] and `colour`. `balls` has each ball's centre,
     measured colour, white share and which ball of `kind`'s set it is (`ball`, None when not told), and
     `ball_width` is their usual width (0 without balls). With `kind`, `game` is its set of balls and
-    `missing` the balls of the set not found.
+    `missing` the balls of the set not found. `table` is the table locked in place (`locked` says whether it
+    was given and fits this picture); without it, the largest patch of cloth in this picture.
     """
     small = shrink(frame, s.width)
-    balls = find_balls(frame, s)
+    locked = table is not None and table.fits(small)
+    if not locked:
+        table = TableArea.of_frame(cv2.cvtColor(small, cv2.COLOR_BGR2HSV), s)
+    balls = find_balls(small, s, table) if table is not None else Balls(np.zeros((0, 2)), 0.0)
     found, missing = ball_layout(frame, balls, small.shape[1], kind)
     layout = {
         "picture": [small.shape[1], small.shape[0]],
-        "cloth": cloth_layout(small, s),
+        "locked": locked,
+        "cloth": None if table is None else cloth_layout(small, table),
         "balls": found,
         "ball_width": round(balls.width, 1),
     }

@@ -3,14 +3,13 @@
 Only the balls count. People walking round the table, a cue being lined up, an arm over the cloth or its
 shadow are not balls, so they never start or extend a shot. On every frame:
 
-1. Find the table: the cloth's colour is the typical colour of the middle of the picture, allowing for shadows
-   and for the cloth looking a little different towards the edges.
+1. The table: learnt once from the cloth's colour and then locked in place, since the camera doesn't move
+   (table_area.py). Until it is learnt, the table as it looks in each frame.
 2. Find the balls: blobs on the table whose colour stands out from the cloth around them (not from one cloth
    colour for the whole table: the lamp lights the cloth unevenly, and the camera's exposure changes),
    ball-sized for this table, round or oval, and not on the cushions. Pockets and rails touch the table's
    edge, specks of light on the cushions are too close to it, and an arm or a cue reaching in is too big or
-   too thin. The table is cut to the box it usually fills, so something of the cloth's colour touching it
-   (jeans against the rail) does not make it bigger.
+   too thin.
 3. Match every ball with the nearest ball a frame ago and `gap` seconds ago (only when each is the other's
    nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
    it is `move` ball widths or more from its match, and from every spot a ball was found on in the `jitter`
@@ -31,13 +30,12 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 from frames import Frame
+from table_area import TableArea, TableLock
 
 MAX_FRAME_GAP = 1.0  # seconds without frames (a camera reconnecting) that start detection afresh
 MAX_JUMP = (
     2.0  # ball widths: a ball further than this from where it was is not the same ball (3 m/s at 30 fps)
 )
-TABLE_MEMORY = 60.0  # seconds of the table's outline the box it usually fills is taken from
-TABLE_SAMPLE = 0.5  # seconds between the outlines kept for that
 
 
 @dataclass(frozen=True)
@@ -86,9 +84,6 @@ class Balls:
     width: float  # median ball width in pixels, 0 when no ball was found
     whiteness: np.ndarray = field(default_factory=lambda: np.zeros(0))  # shape (n,), 0 to 1
     picture_width: int = 0
-    # The box (x, y, width, height) of the largest patch of cloth, before it is cut to the usual box; None
-    # when no cloth was found.
-    cloth_box: tuple[int, int, int, int] | None = None
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -102,21 +97,6 @@ def shrink(frame: Frame, width: int) -> Frame:
     if w <= width:
         return frame
     return cv2.resize(frame, (width, max(1, round(h * width / w))), interpolation=cv2.INTER_AREA)
-
-
-def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
-    """Pixels that look like the cloth: the hue of the middle of the picture, maybe in shadow."""
-    h, w = hsv.shape[:2]
-    middle = hsv[h // 4 : 3 * h // 4 : 2, w // 4 : 3 * w // 4 : 2].reshape(-1, 3)
-    hue, sat, val = np.median(middle, axis=0)
-    diff = np.abs(hsv[..., 0].astype(np.int16) - int(hue))
-    diff = np.minimum(diff, 180 - diff)  # hue goes round: 179 is next to 0
-    cloth = (
-        (diff <= s.cloth_hue)
-        & (hsv[..., 1] >= sat * s.cloth_saturation)
-        & (hsv[..., 2] >= val * s.cloth_shadow)
-    )
-    return cloth.astype(np.uint8) * 255
 
 
 def whiteness(hsv: np.ndarray) -> float:
@@ -146,34 +126,22 @@ def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
     return (squared >= s.contrast**2).astype(np.uint8) * 255
 
 
-def find_balls(frame: Frame, s: ShotSettings, usual: tuple[int, int, int, int] | None = None) -> Balls:
-    """The balls on the cloth in one camera picture. `usual` is the box (x, y, width, height) the cloth
-    usually fills: the table is cut to it, grown by `edge`, so something of a colour close to the cloth's
-    touching the table (jeans or a shirt against the rail, a blue mat) does not join it."""
+def find_balls(frame: Frame, s: ShotSettings, table: TableArea | None = None) -> Balls:
+    """The balls on the cloth in one camera picture. `table` is the table locked in place (table_area.py);
+    without it, or when it was learnt on a picture of another size, the table is the largest patch of cloth
+    in this picture."""
     small = shrink(frame, s.width)
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-    cloth = cloth_mask(hsv, s)
-    contours, _ = cv2.findContours(cloth, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
-        return NO_BALLS
-    table = max(contours, key=cv2.contourArea)
-    outline = tuple(int(v) for v in cv2.boundingRect(table))
-    inside = np.zeros_like(cloth)
-    cv2.drawContours(inside, [table], -1, 255, -1)
-    cloth_width = outline[2]
-    if usual is not None:
-        x, y, w, h = usual
-        grow = round(s.edge * w)
-        keep = np.zeros_like(inside)
-        keep[max(0, y - grow) : y + h + grow, max(0, x - grow) : x + w + grow] = 255
-        inside = cv2.bitwise_and(inside, keep)
-        cloth_width = min(cloth_width, w + 2 * grow)
+    if table is None or not table.fits(small):
+        table = TableArea.of_frame(hsv, s)
+        if table is None:
+            return NO_BALLS
+    inside, from_edge, cloth_width = table.mask, table.from_edge, table.box[2]
     # Whatever lies on the table and stands out from the cloth around it. Closing fills in balls whose colour
     # is partly close to the cloth's (a blue ball on blue cloth).
     holes = cv2.bitwise_and(inside, stands_out(small, inside, s))
     kernel = np.ones((3, 3), np.uint8)
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
-    from_edge = cv2.distanceTransform(inside, cv2.DIST_L2, 3)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
     centres, widths, white = [], [], []
@@ -191,8 +159,8 @@ def find_balls(frame: Frame, s: ShotSettings, usual: tuple[int, int, int, int] |
             box = (slice(by, by + bh), slice(bx, bx + bw))
             white.append(whiteness(hsv[box][labels[box] == i]))
     if not centres:
-        return Balls(NO_BALLS.centres, 0.0, picture_width=hsv.shape[1], cloth_box=outline)
-    return Balls(np.array(centres), float(np.median(widths)), np.array(white), hsv.shape[1], outline)
+        return Balls(NO_BALLS.centres, 0.0, picture_width=hsv.shape[1])
+    return Balls(np.array(centres), float(np.median(widths)), np.array(white), hsv.shape[1])
 
 
 def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
@@ -225,28 +193,15 @@ def on_earlier_spots(now: Balls, spots: list[np.ndarray], move: float) -> set[in
 class BallTracker:
     """Finds the balls in each frame and counts the ones that moved."""
 
-    def __init__(self, settings: ShotSettings):
+    def __init__(self, settings: ShotSettings, table: TableLock | None = None):
         self.settings = settings
+        self.table = table or TableLock(settings)
         # Each recent picture: its time, its balls and where the balls that did not move in it lay.
         self._recent: collections.deque[tuple[float, Balls, np.ndarray]] = collections.deque()
-        # The cloth's box every TABLE_SAMPLE seconds over the last TABLE_MEMORY seconds, for the box it
-        # usually fills.
-        self._boxes: collections.deque[tuple[float, tuple[int, int, int, int]]] = collections.deque()
 
     def reset(self) -> None:
+        """Forget the recent pictures (the table stays locked)."""
         self._recent.clear()
-        self._boxes.clear()
-
-    def usual_box(self) -> tuple[int, int, int, int] | None:
-        """The box the cloth usually fills: the median of each edge over the boxes kept. Someone of the
-        cloth's colour leaning on the table for a while doesn't move it; the camera being moved does, within
-        TABLE_MEMORY / 2 seconds."""
-        if not self._boxes:
-            return None
-        boxes = np.array([b for _, b in self._boxes], float)
-        left, top = np.median(boxes[:, 0]), np.median(boxes[:, 1])
-        right, bottom = np.median(boxes[:, 0] + boxes[:, 2]), np.median(boxes[:, 1] + boxes[:, 3])
-        return round(left), round(top), round(right - left), round(bottom - top)
 
     def measure(self, t: float, frame: Frame) -> tuple[Balls, int | None]:
         """The balls in `frame` and how many of them moved; None until there are `gap` + `jitter` seconds
@@ -261,13 +216,9 @@ class BallTracker:
         s = self.settings
         recent = self._recent
         if recent and t - recent[-1][0] > MAX_FRAME_GAP:
-            self.reset()  # the camera was away: older pictures don't compare, and it may have been moved
-        balls = find_balls(frame, s, self.usual_box())
-        boxes = self._boxes
-        if balls.cloth_box is not None and (not boxes or t - boxes[-1][0] >= TABLE_SAMPLE):
-            boxes.append((t, balls.cloth_box))
-            while boxes[0][0] < t - TABLE_MEMORY:
-                boxes.popleft()
+            self.reset()  # the camera was away: older pictures don't compare
+        small = shrink(frame, s.width)
+        balls = find_balls(small, s, self.table.update(t, small))
         # Keep the newest picture that is at least `gap` + `jitter` old, and everything after it.
         while len(recent) > 1 and recent[1][0] <= t - s.gap - s.jitter:
             recent.popleft()
@@ -286,14 +237,20 @@ class BallTracker:
 class ShotDetector:
     """Feed it every table frame with `update`; it returns a `Shot` once a shot has ended."""
 
-    def __init__(self, settings: ShotSettings | None = None):
+    def __init__(self, settings: ShotSettings | None = None, table: TableLock | None = None):
+        """`table` keeps the table locked in place (and in which file); by default it is learnt from the
+        first frames and kept in memory only."""
         self.settings = settings or ShotSettings()
-        self._tracker = BallTracker(self.settings)
+        self._tracker = BallTracker(self.settings, table)
         self._start: float | None = None  # first frame with a moving ball of the shot under way
         self._last_motion = 0.0  # last frame with a moving ball of the shot under way
         self.found = NO_BALLS  # the balls in the last frame (for the trails, see trails.py)
         self.balls = 0  # balls found in the last frame, for tuning (shown in /api/status)
         self.moving_balls = 0  # balls that moved in the last frame, for tuning
+
+    @property
+    def table(self) -> TableLock:
+        return self._tracker.table
 
     @property
     def moving(self) -> bool:

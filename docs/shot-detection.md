@@ -12,17 +12,27 @@ it was replaced by this one.
 
 ## How it works
 1. Every table camera frame is shrunk to a small picture (`--shot-width`, 520 pixels wide).
-2. **Cloth:** the cloth's colour is taken from the middle of the picture (its hue, the median of the centre).
-   Every pixel within `--cloth-hue` (12 of 179) of that hue and at least `--cloth-shadow` (0.35) as bright
-   as the middle, so cloth in a shadow still counts, is cloth. The largest patch of cloth is the table;
-   everything outside it (rails, floor, people around the table) is ignored. The hue allows a lot, because
-   the cloth is not the same colour all over: on 4 December 2026 the lamp and the camera's exposure made the
-   left third of the cloth 4 to 6 hue steps off the middle, and with 5 that third was taken for not cloth.
-   So something of a similar blue touching the cloth (jeans or a shirt against the rail, a blue mat) can join
-   the largest patch. The table is therefore cut to the box it usually fills: the median of each side of its
-   outline over the last minute (`TABLE_MEMORY`, every 0.5 s), grown by `--ball-edge`. Someone leaning on the
-   table for a while doesn't move that box. If the camera is moved, the box follows within half a minute; after
-   a gap in the camera's picture it is taken afresh.
+2. **The table, locked in place** (`replay/table_area.py`, #50). The camera doesn't move, so the table is
+   found once and then kept where it is; every frame only looks for balls on it. To find it, the cloth's
+   colour is taken from the middle of the picture (its hue, the median of the centre). Every pixel within
+   `--cloth-hue` (12 of 179) of that hue and at least `--cloth-shadow` (0.35) as bright as the middle, so
+   cloth in a shadow still counts, is cloth. The hue allows a lot, because the cloth is not the same colour
+   all over: on 4 December 2026 the lamp and the camera's exposure made the left third of the cloth 4 to 6
+   hue steps off the middle, and with 5 that third was taken for not cloth. So in a single picture something
+   of a similar blue touching the cloth (jeans or a shirt against the rail, a blue mat) can join it, and the
+   table found on each frame wobbled with the lamp and the exposure. Instead the table is **learnt** from the
+   first 10 seconds of pictures, one every 0.5 s: a pixel that was cloth in at least half of them is cloth,
+   and the largest patch of those, filled in, is the table. Everything outside it (rails, floor, people around
+   the table) is ignored from then on. A patch smaller than a fifth of the picture, or nearly all of it (a
+   dark or covered camera), is no table, and the app looks again.
+
+   The table is saved in `table.json` in the `--data` folder, with the size of the small picture and the
+   camera options that shape the picture (`--width`, `--height`, `--rotate`, `--crop`, `--straighten`,
+   `--lens-focal`, `--lens-centre`, `--tilt`, `--shot-width`), and used again on every start, so a restart or
+   a deploy doesn't learn it again. When one of those options changes, it is learnt again by itself. **If the
+   camera itself is moved, delete `table.json`**: the app learns the table again when it next starts (on the
+   table PC, restart the app task). Until the table is learnt, balls are looked for on the table as it looks
+   in each frame. `find_shots.py` learns it from the first 10 seconds of the clip.
 3. **Balls** stand out from the cloth around them: every pixel is compared with the typical colour (the
    median) of a square `--ball-surround` wide (6 % of the picture's width, several balls wide) around it,
    and those at least `--ball-contrast` (35, a CIELAB distance) from it are not cloth. Outside the table
@@ -99,6 +109,9 @@ kept as long as the pictures (`--history`).
   `--cloth-shadow` and leave a hole that looks like a ball. Lower it if that happens.
 - **A different cloth colour or a camera that sees beyond the table.** The cloth colour comes from the middle
   of the picture, so cut the picture down to the table with `--crop`; the middle must be cloth.
+- **A table learnt wrong.** If something lay over the table for most of the 10 seconds it was learnt in (a
+  cover, someone leaning across it), the virtual table (key `v`) shows the cloth's outline cut short. Delete
+  `table.json` in the `--data` folder and restart the app with the table clear.
 
 Skip and replay-last-shot cover the mistakes.
 
@@ -123,7 +136,7 @@ balls found per frame: median 9, fewest 4, most 11
 shows where a shot started, stopped or was cut in two. Compare it with what really happened in the clip:
 
 - **Fewer balls found than are on the table:** look at where they are. The screen's virtual table (key `v`)
-  shows which ones on the running app: it draws only the balls that are found, and the cloth as found, and
+  shows which ones on the running app: it draws only the balls that are found, and the table as locked, and
   puts the balls of the game that were not found in a tray under the table. Balls that touch are found as one
   patch, which is not a ball, so a rack shows up empty until the balls are apart. Near a cushion: lower
   `--ball-edge`. Balls of a colour close to the cloth's: lower `--ball-contrast`. A different camera height
@@ -140,5 +153,6 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
 
 All shot options work the same in `find_shots.py` and `web.py`. On the running app, `/api/status` shows how
 many balls are found right now and how many are moving (`shots.balls`, `shots.moving_balls`), and
-`/api/layout` where they are, with the cloth's outline (what the virtual table draws, see `replay/layout.py`).
+`/api/layout` where they are, with the locked table's outline (what the virtual table draws, see
+`replay/layout.py`; `locked` is false while the table is still being learnt).
 Put the options that work into the task on the table PC with `-ExtraArgs` (see [deployment.md](deployment.md)).

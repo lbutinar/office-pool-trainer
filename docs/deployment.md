@@ -16,6 +16,7 @@ merge to main -> GitHub runs .github/workflows/deploy.yml
 | `C:\apps\office-pool-trainer\config` | Local settings for this PC. Never touched by a deploy, never in git |
 | `C:\apps\office-pool-trainer\deployed-version.txt` | Commit that is running now |
 | `C:\apps\office-pool-trainer\data` | The database of players and games. Never touched by a deploy, never in git |
+| `C:\apps\office-pool-trainer\data\table.json` | Where the table is in the camera picture, learnt by the app on its first start and then locked in place. **Delete it if the camera is moved**, then restart the app task: it learns the table again in 10 seconds (keep the table clear). See [shot-detection.md](shot-detection.md#how-it-works) |
 | `C:\apps\office-pool-trainer\data\sounds` | Sound files of your own for the screen, such as `foul.mp3` (see [Sounds of your own](#sounds-of-your-own)) |
 | `C:\apps\office-pool-trainer\logs\web.log` | The app's log: cameras connecting, frame rates, errors (kept to about 4 MB) |
 | `C:\apps\office-pool-trainer\edge-profile` | The screen browser's own Edge profile |
