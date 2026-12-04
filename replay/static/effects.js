@@ -4,7 +4,8 @@
 //
 // The sounds are made by the browser (Web Audio), so there are no sound files to keep: a pot clicks, drops and
 // dings, a foul gets the sad trombone, a replay rewinds and a win gets a brass fanfare. They only play while the
-// sound switch on the remote is on: it is an open-plan office (decision record 0003, point 8). The animations always run, but are over within a second, so they never hold up the next replay. A
+// sound switch on the remote is on: it is an open-plan office (decision record 0003, point 8). A sound file of
+// your own in the table PC's sounds folder, such as foul.mp3, plays instead of the built-in one (sounds.py). The animations always run, but are over within a second, so they never hold up the next replay. A
 // screen set to reduce motion gets none (screen.css).
 "use strict";
 
@@ -242,12 +243,60 @@ const Effects = (() => {
     cymbal.start(t);
   }
 
-  function play(events) {
+  // --- sound files of your own (sounds.py): fetched once, then played as they are, without the room echo
+
+  const loaded = new Map(); // address -> promise of the decoded sound, or of null if it could not be read
+
+  function load(ctx, url) {
+    if (!loaded.has(url)) {
+      const sound = fetch(url)
+        .then((response) => {
+          if (!response.ok) throw new Error(`status ${response.status}`);
+          return response.arrayBuffer();
+        })
+        .then((bytes) => ctx.decodeAudioData(bytes))
+        .catch((error) => {
+          console.warn(`Sound ${url} could not be played (${error.message}); using the built-in one.`);
+          return null;
+        });
+      loaded.set(url, sound);
+    }
+    return loaded.get(url);
+  }
+
+  async function playFile(ctx, url, fallback) {
+    const sound = await load(ctx, url);
+    if (!sound) {
+      fallback();
+      return;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = sound;
+    const gain = ctx.createGain();
+    gain.gain.value = VOLUME;
+    source.connect(gain).connect(ctx.destination);
+    source.start();
+  }
+
+  // Fetch the files ahead, so the first foul doesn't wait for one. Only once sound is on: nothing to fetch
+  // for a screen that stays quiet.
+  function preload(files) {
+    const ctx = files && Object.keys(files).length ? context() : null;
+    if (ctx) for (const url of Object.values(files)) load(ctx, url);
+  }
+
+  // Play the sounds for `events`: the file of your own for that moment if there is one (`files`, from the
+  // status), else the built-in sound.
+  function play(events, files = {}) {
     const wanted = events.filter((e) => e.type in SOUNDS);
     if (!wanted.length) return;
     const ctx = context();
     if (!ctx) return;
-    for (const e of wanted) SOUNDS[e.type](ctx, e);
+    for (const e of wanted) {
+      const builtIn = () => SOUNDS[e.type](ctx, e);
+      if (files[e.type]) playFile(ctx, files[e.type], builtIn);
+      else builtIn();
+    }
   }
 
   // --- animations
@@ -310,5 +359,5 @@ const Effects = (() => {
   document.addEventListener("keydown", unlock);
   document.addEventListener("pointerdown", unlock);
 
-  return { changes, play, restart, countUp, dropBall };
+  return { changes, play, preload, restart, countUp, dropBall };
 })();

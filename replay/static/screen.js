@@ -273,7 +273,10 @@ function renderStrip(status) {
 
 function showEffects(events, status) {
   const shown = events.filter((e) => e.type !== "replay" || shotReplay(status)); // not in fixed delay or live
-  if (status.table.sound) Effects.play(shown);
+  if (status.table.sound) {
+    Effects.preload(status.sounds);
+    Effects.play(shown, status.sounds);
+  }
   const boxes = strip.querySelectorAll(".game > .player"); // in the order of the game's players
   for (const e of shown) {
     const box = boxes[e.side];

@@ -16,6 +16,7 @@ merge to main -> GitHub runs .github/workflows/deploy.yml
 | `C:\apps\office-pool-trainer\config` | Local settings for this PC. Never touched by a deploy, never in git |
 | `C:\apps\office-pool-trainer\deployed-version.txt` | Commit that is running now |
 | `C:\apps\office-pool-trainer\data` | The database of players and games. Never touched by a deploy, never in git |
+| `C:\apps\office-pool-trainer\data\sounds` | Sound files of your own for the screen, such as `foul.mp3` (see [Sounds of your own](#sounds-of-your-own)) |
 | `C:\apps\office-pool-trainer\logs\web.log` | The app's log: cameras connecting, frame rates, errors (kept to about 4 MB) |
 | `C:\apps\office-pool-trainer\edge-profile` | The screen browser's own Edge profile |
 
@@ -75,6 +76,18 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
 4. Set the PC to **log in automatically** and to start on its own after a power cut. The screen needs a
    logged-in desktop.
 5. Check *Settings > Actions > Runners*: the runner shows as **Idle**. Merge any PR and watch the *Deploy* run.
+
+## Sounds of your own
+The screen makes its own sounds, but plays a file instead when there is one in
+`C:\apps\office-pool-trainer\data\sounds`, named after the moment: `pot`, `foul`, `replay`, `win` or
+`sound-on`, as `.mp3`, `.ogg`, `.wav` or `.m4a` (at most 5 MB). For example, for a foul:
+1. Download the sound on the table PC and save it as `foul.mp3` in that folder (make the folder if it isn't
+   there).
+2. Within a few seconds the next foul plays it. No restart and no deploy are needed. The sound switch on the
+   remote still has to be on.
+
+Delete or rename the file to get the built-in sound back. A file the browser can't play is skipped, and the
+built-in sound plays instead. These files stay on this PC only: never commit them, because the repo is public.
 
 ## Phones on the office Wi-Fi
 The remote is a web page that phones open on the table PC, from the QR code under the table picture. So the
