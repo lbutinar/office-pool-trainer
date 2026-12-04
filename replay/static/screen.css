@@ -233,6 +233,7 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 #controls [data-action="shots"][aria-pressed="true"],
 #controls [data-action="delay"][aria-pressed="true"] { color: var(--replay); border-color: var(--replay); }
 #controls [data-action="live"][aria-pressed="true"],
+#controls [data-action="virtual"][aria-pressed="true"],
 #controls [data-action="inset"][aria-pressed="true"] { color: var(--live); border-color: var(--live); }
 
 #controls .note {

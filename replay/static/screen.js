@@ -139,7 +139,7 @@ async function layoutLoop() {
       layout = null;
     }
     drawLayout();
-    if (last) render(last);
+    if (last && !offline) render(last); // offline, goOffline() has closed the streams: keep them closed
     await new Promise((resolve) => setTimeout(resolve, LAYOUT_MS));
   }
   layout = null;

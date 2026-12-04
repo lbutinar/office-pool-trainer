@@ -99,12 +99,13 @@ shows where a shot started, stopped or was cut in two. Compare it with what real
 - **Fewer balls found than are on the table:** look at where they are. The screen's virtual table (key `v`)
   shows which ones on the running app: it draws only the balls that are found, and the cloth as found, and
   puts the balls of the game that were not found in a tray under the table. Balls that touch are found as one
-  patch, which is not a ball, so a rack shows up empty until the balls are apart.
+  patch, which is not a ball, so a rack shows up empty until the balls are apart. Near a cushion: lower
+  `--ball-edge`. Balls of a colour close to the cloth's: lower `--cloth-hue`. A different camera height
+  changes the ball size: adjust `--ball-min` and `--ball-max`.
 - **A ball with the wrong number, or a "?", on the virtual table:** the balls are told apart by colour and by
   how much of them is white (`replay/layout.py`), against the usual colours of a set (`replay/game_kinds.py`).
   The camera sees colours a little differently; if a ball is often taken for another, adjust its colour in
-  `game_kinds.py` to the one the camera sees (`/api/layout` gives each ball's measured `colour`). Near a cushion: lower `--ball-edge`.
-  Balls of a colour close to the cloth's: lower `--cloth-hue`. A different camera height changes the ball size: adjust `--ball-min` and `--ball-max`.
+  `game_kinds.py` to the one the camera sees (`/api/layout` gives each ball's measured `colour`).
 - **Replays of nothing (no ball moved):** something on the cloth edge or a shadow is found as a ball and
   jitters. Raise `--ball-edge` or `--shot-move`, or lower `--cloth-shadow`.
 - **Shots missing, or ending while a ball still creeps:** lower `--shot-move`, or raise `--shot-gap`.

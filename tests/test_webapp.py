@@ -13,7 +13,7 @@ from shot_replay import ShotReplay
 from shots import Shot
 from store import Store
 from web import ANY_HOST, parse_args, remote_url
-from webapp import create_app, mjpeg, mjpeg_part, pick_item, shot_with_trails
+from webapp import create_app, mjpeg, mjpeg_part, newest_frame, pick_item, shot_with_trails
 
 
 class FakeFeed:
@@ -91,6 +91,21 @@ def test_layout_shows_the_balls_found_on_the_newest_table_picture():
     assert layout["game"]["name"] == "8-ball"  # the default kind
     assert {"cue", "3"} <= {b["ball"] for b in layout["balls"]}  # white and red; the dark blue isn't told
     assert len(layout["missing"]) == 16 - 2
+
+
+def test_layout_is_measured_on_the_raw_frame_not_the_jpeg():
+    from test_shots import STILL_BALLS, table
+
+    frame = table(STILL_BALLS)
+    feed = FakeFeed("table")
+    feed.live_item = lambda: b"not a jpeg"  # would fail to decode if it were used
+    feed.live = lambda: frame
+    assert newest_frame(feed) is frame
+    feed.live = lambda: None  # a feed without a raw frame yet: the JPEG, decoded
+    feed.live_item = lambda: as_jpeg(frame, 95)
+    assert newest_frame(feed).shape == frame.shape
+    feed.live_item = lambda: None
+    assert newest_frame(feed) is None
 
 
 def test_the_kind_of_game_before_the_first_one():

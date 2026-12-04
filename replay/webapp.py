@@ -86,6 +86,18 @@ class StreamFeed(Protocol):
     def buffered_seconds(self, now: float) -> float: ...
 
 
+def newest_frame(feed: StreamFeed) -> Frame | None:
+    """The newest picture as the shot detector saw it: the feed's raw frame when it keeps one
+    (`feed.Feed.live`), else its buffered item decoded (JPEG unless `jpeg_quality` is 0, whose colours bleed
+    a little). None while the camera is not delivering."""
+    live = getattr(feed, "live", None)
+    frame = live() if callable(live) else None
+    if frame is not None:
+        return frame
+    item = feed.live_item()
+    return None if item is None else decode(item)
+
+
 def pick_item(feed: StreamFeed, view: str, now: float, shot_time: float | None = None) -> Item | None:
     """The frame to send for `view`, or None when the camera has nothing (NO SIGNAL).
 
@@ -255,12 +267,13 @@ def create_app(
     def layout() -> dict:
         """The virtual table: the cloth and the balls the shot detector finds in the newest table picture,
         told apart as the balls of the game on the table. A plain function, so FastAPI runs it on a worker
-        thread and the streams don't wait for it."""
-        item = table.live_item()
-        if item is None:
+        thread and the streams don't wait for it. Measured on the raw frame, like the detector, not the
+        JPEG."""
+        frame = newest_frame(table)
+        if frame is None:
             return {"connected": False}
         kind = GAME_KINDS[games.kind()]
-        return {"connected": True, **table_layout(decode(item), shots.detector.settings, kind)}
+        return {"connected": True, **table_layout(frame, shots.detector.settings, kind)}
 
     @app.get("/api/table")
     async def table_view(after: int | None = None, settings: int | None = None) -> dict:
