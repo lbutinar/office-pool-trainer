@@ -53,10 +53,33 @@ def test_shot_plays_once_at_normal_speed_then_holds_its_end():
     assert shots.frame_time(30.0) == 13.5  # the last moment, until the screen is back on live
 
 
-def test_a_new_shot_replaces_the_replay_playing():
-    shots = ShotReplay()
+def test_a_shot_found_during_a_replay_does_not_cut_it_off():
+    clock = Clock()
+    shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5, longest=6.0), clock=clock)
+    first = shots.add(Shot(0.0, 5.0), now=6.5)  # replays -1 to 5 s, from 6.5 to 12.5 s
+    second = shots.add(Shot(7.0, 8.0), now=9.8)  # 3.3 s into the first replay (#39)
+    assert shots.status(9.8)["replay"] == {"shot": 1, "position": 3.3, "duration": 6.0}
+    assert shots.frame_time(12.0) == pytest.approx(first.start + 5.5)
+    assert shots.status(12.6)["replay"] is None and shots.status(12.6)["shots"] == 2  # played to its end
+    clock.now = 13.0
+    assert shots.replay_last()  # the shot found during the replay is the last shot
+    assert shots.status(13.0)["replay"]["shot"] == second.number == 2
+
+
+def test_a_shot_found_after_the_replay_has_played_is_replayed():
+    shots = ShotReplay(clip=ClipSettings(before=1.0, after=0.5, longest=6.0))
     shots.add(Shot(0.0, 5.0), now=6.5)
-    shots.add(Shot(7.0, 8.0), now=9.5)
+    shots.add(Shot(13.0, 14.0), now=15.5)
+    assert shots.status(15.5)["replay"]["shot"] == 2
+
+
+def test_a_shot_found_after_skip_is_replayed():
+    clock = Clock()
+    shots = ShotReplay(clock=clock)
+    shots.add(Shot(0.0, 5.0), now=6.5)
+    clock.now = 7.0
+    assert shots.skip()
+    shots.add(Shot(7.5, 8.0), now=9.5)
     assert shots.status(9.5)["replay"]["shot"] == 2
 
 

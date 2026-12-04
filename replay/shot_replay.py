@@ -3,9 +3,11 @@
 The table feed calls `on_frame` for every frame (on its reader thread). When the detector reports the end of
 a shot, its clip starts playing at once, at normal speed: from `before` seconds before the first ball moved
 to `after` seconds after the last one stopped, at most `longest` seconds (the start with the hit is kept,
-the end is cut off). The web app asks `frame_time` which moment of the buffered camera pictures to show, so
-the table and stroke pictures stay in step, and `status` tells the screen what is playing. `with_trails` draws
-the balls' trails on the table pictures of the replay (see trails.py).
+the end is cut off). A shot found while another replay is playing does not cut it off (#39): it is nearly
+always a ball still settling or a false shot. It is not replayed by itself, but it is the last shot, so
+*Replay last shot* plays it. The web app asks `frame_time` which moment of the buffered camera pictures to
+show, so the table and stroke pictures stay in step, and `status` tells the screen what is playing.
+`with_trails` draws the balls' trails on the table pictures of the replay (see trails.py).
 """
 
 from __future__ import annotations
@@ -108,17 +110,27 @@ class ShotReplay:
                 self._trails_failed = True
 
     def add(self, shot: Shot, now: float) -> Clip:
-        """A shot has ended: play it from `now`."""
+        """A shot has ended: play it from `now`, unless another replay is still playing (see the module)."""
         with self._lock:
             self._shots += 1
             # A very long shot can start before the oldest picture in memory: start a second after that.
             oldest = None if self._history is None else now - self._history + 1.0
             clip = clip_for(shot, self._shots, self.clip_settings, oldest)
             self._last = clip
-            self._playback = Playback(clip, now)
-        log.info(
-            "shot %d: balls moved for %.1f s, replaying %.1f s", clip.number, shot.duration, clip.duration
-        )
+            playing = self._playback if self._playback is not None and self._playback.playing(now) else None
+            if playing is None:
+                self._playback = Playback(clip, now)
+        if playing is None:
+            log.info(
+                "shot %d: balls moved for %.1f s, replaying %.1f s", clip.number, shot.duration, clip.duration
+            )
+        else:
+            log.info(
+                "shot %d: balls moved for %.1f s, not replayed: shot %d's replay is playing",
+                clip.number,
+                shot.duration,
+                playing.clip.number,
+            )
         for listener in self._listeners:
             try:
                 listener(shot, now)

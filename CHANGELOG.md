@@ -101,6 +101,10 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- A shot found while a replay is playing no longer cuts that replay off, trails and all (#39). The replay
+  plays to its end; the newer shot is not replayed by itself, since it is nearly always a ball still settling
+  or a false shot, but it is the last shot, so *Replay last shot* plays it. The log says which shots were not
+  replayed.
 - Balls against a cushion are found, and the cushions no longer make shots out of nothing (#48). The table
   found from the cloth's colour took in the cushions' faces, and they and the dark line under their noses
   stood out from the cloth: a ball against a cushion joined them into a long strip that was thrown out, and
