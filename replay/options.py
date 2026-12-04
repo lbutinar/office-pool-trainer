@@ -147,7 +147,15 @@ SHOT_OPTIONS = [
         "--ball-edge",
         "edge",
         float,
-        "how far a ball's centre must be from the cloth's edge, as a share of its width",
+        "how far a ball's centre must be from the cloth's edge, as a share of its width, until the table is"
+        " learnt",
+    ),
+    (
+        "--ball-nose",
+        "nose",
+        float,
+        "on the table learnt, how far inside the cushions' noses a ball's centre must be, as a share of the"
+        " playing surface's width",
     ),
 ]
 
@@ -196,6 +204,8 @@ def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> 
         p.error("--cloth-hue must be 0 to 90")
     if not 0 <= args.ball_edge < 0.5:
         p.error("--ball-edge must be 0 to 0.5")
+    if not 0 <= args.ball_nose < 0.5:
+        p.error("--ball-nose must be 0 to 0.5")
     if args.ball_aspect < 1:
         p.error("--ball-aspect must be at least 1")
     if args.ball_contrast <= 0:

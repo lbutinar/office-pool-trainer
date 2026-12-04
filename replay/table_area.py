@@ -5,10 +5,20 @@ Finding it again from the cloth's colour on every frame made it wobble with the 
 and anything blue touching the rail. So it is learnt once: for `LEARN_SECONDS` the cloth's pixels
 (`cloth_mask`) are taken every `LEARN_STEP` seconds, a pixel that was cloth in at least half of them is cloth,
 and the largest patch of those is the table as the camera sees it. Its edge is ragged where the cloth's colour
-is off (the dark line where the cloth meets a cushion, a lamp's reflection), so the table is made what a pool
-table is: four straight sides, each a line fitted along the patch's edge away from the pockets, meeting at the
-corners, with a pocket cut out at each corner and halfway along each long side. From then on it does not move:
-balls are looked for only on it (shots.py), and the virtual table draws it (layout.py).
+is off (the dark line where the cloth meets a cushion, a lamp's reflection), so it is made what a pool table
+is: four straight sides, each a line fitted along the patch's edge away from the pockets, meeting at the
+corners (`straight_table`).
+
+That patch takes in the cushions where their faces look like cloth, and a cushion's face and the dark line
+under its nose stand out from the playing cloth: balls lying against a cushion joined them into long strips
+that were not balls (#48). So the table balls are looked for on is the **playing surface**, inside the
+cushions' noses (`playing_surface`): on the table's average brightness over the same pictures, each side is
+moved in past the last pixels darker than the cloth beside it, the cushion's face in shadow and the line under
+its nose. It is a rectangle, as on a real table. The six pockets are cut out of it where they really are
+(`pockets`): at each corner and halfway along each long side the pocket's hole, near black, is looked for on
+the same average picture, and a circle round that place as far as the hole reaches into the surface is cut
+out, so a pocket's mouth is no ball. From then on it does not move: balls are looked for only on it
+(shots.py), and the virtual table draws it (layout.py).
 
 It is saved in a file (`table.json` in the `--data` folder) with the size of the small picture the balls are
 found on and the camera options that shape the picture, and used again on the next start, so a restart or a
@@ -47,9 +57,22 @@ LARGEST_TABLE = 0.9
 SIDE_SPANS = ((0.1, 0.4), (0.6, 0.9))
 LEAST_FIT = 0.9  # the straight table must cover this share of the patch, and the patch this share of it
 NOTCH = 1.5  # pixels: edge points further inside a side's line than this are a notch, not the side
-# A pocket's radius, as a share of the table's width: cut out of where balls are looked for. At the table the
-# middle pockets' mouths are about 6 % of the width across and the corners' a little wider.
-POCKET = 0.035
+# The pockets: holes darker than this share of the cloth's brightness (at the table the holes are 2 to 20 and
+# the cloth about 100, the line under a cushion's nose 50 to 80), looked for within this share of the
+# surface's width of each corner and the middle of each long side. The circle cut out reaches this many pixels
+# past the hole (its blurred edge), and at least POCKET_LEAST of the width.
+POCKET_DARK = 0.4
+POCKET_SEARCH = 0.06
+POCKET_MARGIN = 2.0
+POCKET_LEAST = 0.01
+# How far in from a side's outer edge its cushion's nose is looked for, as a share of the table's width (at
+# the table the cushions are 2 to 4 % of it), and how much darker than the cloth beside it, as a share of the
+# cloth's brightness, the cushion's face and the line under its nose are.
+NOSE_BAND = 0.08
+NOSE_DARK = 0.85
+SMALLEST_SURFACE = (
+    0.75  # the playing surface is at least this share of the table, or the noses were not found
+)
 
 
 def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -74,21 +97,28 @@ def largest_patch(mask: np.ndarray) -> np.ndarray | None:
 
 
 class TableArea:
-    """The table in the small picture: its outline, filled in as a mask (less the pockets, given their
-    radius `pocket` in pixels and a four-cornered outline), how far each pixel of it is from its edge, and its
-    bounding box (x, y, width, height)."""
+    """The table in the small picture: its outline, filled in as a mask less the `pockets` (centre and
+    radius in pixels), how far each pixel of it is from its edge, and its bounding box (x, y, width,
+    height). `surface` is True for the playing surface inside the cushions' noses (a learnt table), False for
+    the cloth as it looks in one picture, cushions and all."""
 
-    def __init__(self, outline: np.ndarray, size: tuple[int, int], pocket: float = 0.0):
+    def __init__(
+        self,
+        outline: np.ndarray,
+        size: tuple[int, int],
+        pockets: list[tuple[float, float, float]] = (),
+        surface: bool = False,
+    ):
         self.outline = np.asarray(outline, np.int32).reshape(-1, 1, 2)
         self.size = (int(size[0]), int(size[1]))  # the small picture's width and height
-        self.pocket = float(pocket)
+        self.pockets = [(float(x), float(y), float(r)) for x, y, r in pockets]  # centre and radius
+        self.surface = surface
         w, h = self.size
         self.mask = np.zeros((h, w), np.uint8)
         cv2.drawContours(self.mask, [self.outline], -1, 255, -1)
         self.box = tuple(int(v) for v in cv2.boundingRect(self.outline))
-        if self.pocket > 0 and len(self.outline) == 4:
-            for x, y in pockets(self.outline.reshape(4, 2)):
-                cv2.circle(self.mask, (round(x), round(y)), round(self.pocket), 0, -1)
+        for x, y, r in self.pockets:
+            cv2.circle(self.mask, (round(x), round(y)), round(r), 0, -1)
         self.from_edge = cv2.distanceTransform(self.mask, cv2.DIST_L2, 3)
 
     @classmethod
@@ -105,26 +135,84 @@ class TableArea:
             "camera": camera,
             "size": list(self.size),
             "outline": self.outline.reshape(-1, 2).tolist(),
-            "pocket": self.pocket,
+            "pockets": [[round(v, 1) for v in pocket] for pocket in self.pockets],
+            "surface": self.surface,
             "learnt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
 
     @classmethod
     def from_json(cls, data: dict) -> TableArea:
-        return cls(np.array(data["outline"], np.int32), tuple(data["size"]), float(data.get("pocket", 0.0)))
+        return cls(
+            np.array(data["outline"], np.int32),
+            tuple(data["size"]),
+            [tuple(p) for p in data.get("pockets", [])],
+            bool(data.get("surface", False)),
+        )
 
 
-def pockets(corners: np.ndarray) -> list[tuple[float, float]]:
-    """Where the six pockets are on a table with these four corners (in order round it): the corners, and
-    halfway along the two long sides."""
-    c = [(float(x), float(y)) for x, y in corners]
-    sides = [(c[i], c[(i + 1) % 4]) for i in range(4)]
+def pockets(light: np.ndarray, surface: np.ndarray) -> list[tuple[float, float, float]]:
+    """The six pockets where they really are, as centre and radius: for each corner of the playing `surface`
+    (four corners in order round it) and the middle of its two long sides, the dark hole near it in the
+    table's average brightness `light` that reaches in from the cushions, and the circle round that place
+    that takes in as much of the hole as lies on the surface."""
+    h, w = light.shape
+    inside = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(inside, [np.round(surface).astype(np.int32)], 255)
+    width = float(np.hypot(*(surface[1] - surface[0])))
+    cloth = float(np.median(light[inside > 0]))
+    dark = (light < POCKET_DARK * cloth).astype(np.uint8)
+    corners = [(float(x), float(y)) for x, y in surface]
+    sides = [(corners[i], corners[(i + 1) % 4]) for i in range(4)]
     length = [np.hypot(b[0] - a[0], b[1] - a[1]) for a, b in sides]
     long_sides = (0, 2) if length[0] + length[2] >= length[1] + length[3] else (1, 3)
     middles = [
         ((sides[i][0][0] + sides[i][1][0]) / 2, (sides[i][0][1] + sides[i][1][1]) / 2) for i in long_sides
     ]
-    return c + middles
+    ys, xs = np.mgrid[0:h, 0:w]
+    found = []
+    for x, y in corners + middles:
+        distance = np.hypot(xs - x, ys - y)
+        near = dark & (distance <= POCKET_SEARCH * width)
+        count, labels = cv2.connectedComponents(near)
+        # The hole is what comes in from the cushions: a dark patch with a part off the surface.
+        holes = [i for i in range(1, count) if ((labels == i) & (inside == 0)).any()]
+        on_surface = np.isin(labels, holes) & (inside > 0)
+        reach = float(distance[on_surface].max()) + POCKET_MARGIN if on_surface.any() else 0.0
+        found.append((x, y, max(reach, POCKET_LEAST * width)))
+    return found
+
+
+def nose_depth(profile: np.ndarray) -> int:
+    """How far in from a side's outer edge the playing cloth starts, given the cloth's brightness at each
+    depth (pixels in): just past the last depth darker than `NOSE_DARK` of the cloth further in (its median
+    over the inner 40 % of the band)."""
+    cloth = float(np.median(profile[round(0.6 * len(profile)) :]))
+    dark = np.flatnonzero(profile < NOSE_DARK * cloth)
+    return int(dark.max()) + 1 if len(dark) else 0
+
+
+def playing_surface(light: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """The four corners of the playing surface inside the cushions' noses, from the `table`'s corners and its
+    average brightness `light`. The table is straightened into a rectangle; for each side the brightness at
+    each depth in from its edge is the median along the side away from the pockets (a ball or two lying there
+    do not count); the side moves in by `nose_depth`; and the corners are mapped back."""
+    w = max(2, round(float(np.hypot(*(table[1] - table[0])))))
+    h = max(2, round(float(np.hypot(*(table[3] - table[0])))))
+    flat_corners = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
+    to_flat = cv2.getPerspectiveTransform(table.astype(np.float32), flat_corners)
+    flat = cv2.warpPerspective(light, to_flat, (w, h), flags=cv2.INTER_LINEAR)
+    band = max(5, round(NOSE_BAND * w))
+    cols = np.concatenate([np.arange(round(a * w), round(b * w)) for a, b in SIDE_SPANS])
+    rows = np.concatenate([np.arange(round(a * h), round(b * h)) for a, b in SIDE_SPANS])
+    depths = np.arange(band)
+    top = nose_depth(np.median(flat[depths][:, cols], axis=1))
+    bottom = nose_depth(np.median(flat[h - 1 - depths][:, cols], axis=1))
+    left = nose_depth(np.median(flat[rows][:, depths], axis=0))
+    right = nose_depth(np.median(flat[rows][:, w - 1 - depths], axis=0))
+    x0, y0, x1, y1 = left, top, w - 1 - right, h - 1 - bottom
+    inner = np.float32([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+    back = cv2.perspectiveTransform(inner.reshape(-1, 1, 2), np.linalg.inv(to_flat))
+    return back.reshape(4, 2)
 
 
 def side_points(patch: np.ndarray) -> list[np.ndarray]:
@@ -211,20 +299,22 @@ def straight_table(patch: np.ndarray) -> np.ndarray | None:
 
 class TableLearner:
     """Learns the table from pictures taken every `step` seconds over `seconds`: the pixels that were cloth in
-    at least half of them, the largest patch, made straight (`straight_table`) with its pockets cut out.
-    Someone leaning over the table for a moment, or blue jeans against the rail, are in too few of them to
-    count."""
+    at least half of them, the largest patch, made straight (`straight_table`); then the playing surface
+    inside the cushions (`playing_surface`), with its pockets cut out. Someone leaning over the table for a
+    moment, or blue jeans against the rail, are in too few of them to count."""
 
     def __init__(self, settings: ShotSettings, seconds: float = LEARN_SECONDS, step: float = LEARN_STEP):
         self.settings = settings
         self._needed = max(1, round(seconds / step))
         self._step = step
         self._votes: np.ndarray | None = None
+        self._light: np.ndarray | None = None  # the pictures' brightness (HSV value), added up
         self._count = 0
         self._last: float | None = None
 
     def reset(self) -> None:
         self._votes = None
+        self._light = None
         self._count = 0
         self._last = None
 
@@ -234,15 +324,19 @@ class TableLearner:
             return None
         if self._votes is not None and self._votes.shape != small.shape[:2]:
             self.reset()  # the picture changed size: start again
-        cloth = cloth_mask(cv2.cvtColor(small, cv2.COLOR_BGR2HSV), self.settings) > 0
+        hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+        cloth = cloth_mask(hsv, self.settings) > 0
         if self._votes is None:
             self._votes = np.zeros(cloth.shape, np.uint16)
+            self._light = np.zeros(cloth.shape, np.float32)
         self._votes += cloth
+        self._light += hsv[..., 2]
         self._count += 1
         self._last = t
         if self._count < self._needed:
             return None
         mostly = (self._votes * 2 >= self._count).astype(np.uint8) * 255
+        light = self._light / self._count
         self.reset()
         outline = largest_patch(mostly)
         if outline is None or not SMALLEST_TABLE <= cv2.contourArea(outline) / mostly.size <= LARGEST_TABLE:
@@ -255,8 +349,12 @@ class TableLearner:
         if not LEAST_FIT <= fit <= 1 / LEAST_FIT:
             log.info("table: its sides are not straight, looking again")
             return None
-        width = float(np.hypot(*(corners[1] - corners[0])))
-        return TableArea(np.round(corners), (mostly.shape[1], mostly.shape[0]), POCKET * width)
+        surface = playing_surface(light, corners)
+        if cv2.contourArea(surface) < SMALLEST_SURFACE * cv2.contourArea(corners):
+            log.info("table: the cushions' noses were not found, looking again")
+            return None
+        size = (mostly.shape[1], mostly.shape[0])
+        return TableArea(np.round(surface), size, pockets(light, surface), surface=True)
 
 
 class TableLock:

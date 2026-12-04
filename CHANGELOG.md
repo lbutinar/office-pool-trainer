@@ -101,6 +101,14 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Balls against a cushion are found, and the cushions no longer make shots out of nothing (#48). The table
+  found from the cloth's colour took in the cushions' faces, and they and the dark line under their noses
+  stood out from the cloth: a ball against a cushion joined them into a long strip that was thrown out, and
+  the strips flickered into "balls" that jittered. Balls are now looked for only on the playing surface
+  inside the cushions' noses, learnt with the table, with the six pockets cut out where their holes really
+  reach in. A ball's centre must be `--ball-nose` (0.6 % of the width) inside it; `--ball-edge` is used only
+  until the table is learnt. On a minute filmed at the table with nobody playing, 7 replays of nothing are
+  now none, and about one more ball is found per frame.
 - Balls lying still no longer count as moving (#38). It made shots out of nothing at the table, kept a shot
   going after its balls stopped and cut replays off, and drew trails where there was no ball. The ball finder
   compared every pixel with one cloth colour taken from the middle of the table; under the lamp, and as the

@@ -7,9 +7,9 @@ shadow are not balls, so they never start or extend a shot. On every frame:
    (table_area.py). Until it is learnt, the table as it looks in each frame.
 2. Find the balls: blobs on the table whose colour stands out from the cloth around them (not from one cloth
    colour for the whole table: the lamp lights the cloth unevenly, and the camera's exposure changes),
-   ball-sized for this table, round or oval, and not on the cushions. Pockets and rails touch the table's
-   edge, specks of light on the cushions are too close to it, and an arm or a cue reaching in is too big or
-   too thin.
+   ball-sized for this table, round or oval, and not on the cushions: on the locked table only the playing
+   surface inside the cushions' noses counts, so a cushion's face and the dark line under its nose can't join
+   a ball lying against it. An arm or a cue reaching in is too big or too thin.
 3. Match every ball with the nearest ball a frame ago and `gap` seconds ago (only when each is the other's
    nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
    it is `move` ball widths or more from its match, and from every spot a ball was found on in the `jitter`
@@ -59,6 +59,10 @@ class ShotSettings:
     # towards its edges, so balls near the cushions look like ovals up to about 1.8 times as wide as tall.
     aspect: float = 2.2
     edge: float = 0.02  # how far a ball's centre must be from the cloth's edge, as a share of its width
+    # On the table locked in place, the playing surface inside the cushions' noses (table_area.py): how far
+    # inside the noses a ball's centre must be, as a share of the surface's width. A ball against a cushion
+    # lies partly under its nose as the camera sees it, its centre some 4 pixels in on the small picture.
+    nose: float = 0.006
     contrast: float = 35.0  # how far a ball's colour is from the cloth around it (CIELAB distance, 0-255)
     surround: float = 0.06  # how far around a spot the cloth's colour is taken from, as a share of the width
 
@@ -89,6 +93,10 @@ class Balls:
         return len(self.centres)
 
 
+# On the playing surface, the outermost pixels (this many, on the small picture) are left out of what stands
+# out: the dark line under a cushion's nose blurs a pixel or so into it, and where two sides meet at a corner
+# jaw that line was thick enough to be found as a ball. A ball against the cushion keeps nearly all of itself.
+SURFACE_RIM = 1.5
 NO_BALLS = Balls(np.zeros((0, 2)), 0.0)
 
 
@@ -137,9 +145,12 @@ def find_balls(frame: Frame, s: ShotSettings, table: TableArea | None = None) ->
         if table is None:
             return NO_BALLS
     inside, from_edge, cloth_width = table.mask, table.from_edge, table.box[2]
+    margin = (s.nose if table.surface else s.edge) * cloth_width
     # Whatever lies on the table and stands out from the cloth around it. Closing fills in balls whose colour
     # is partly close to the cloth's (a blue ball on blue cloth).
     holes = cv2.bitwise_and(inside, stands_out(small, inside, s))
+    if table.surface:
+        holes[from_edge < SURFACE_RIM] = 0
     kernel = np.ones((3, 3), np.uint8)
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
@@ -152,7 +163,7 @@ def find_balls(frame: Frame, s: ShotSettings, table: TableArea | None = None) ->
             smallest <= width <= largest
             and max(bw, bh) <= s.aspect * min(bw, bh)
             and area >= s.roundness * bw * bh
-            and from_edge[round(centroids[i][1]), round(centroids[i][0])] >= s.edge * cloth_width
+            and from_edge[round(centroids[i][1]), round(centroids[i][0])] >= margin
         ):
             centres.append(centroids[i])
             widths.append(width)

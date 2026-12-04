@@ -4,9 +4,9 @@ import cv2
 import numpy as np
 from layout import table_layout
 from options import table_camera_key
-from shots import ShotSettings
+from shots import ShotSettings, find_balls
 from table_area import LEARN_SECONDS, LEARN_STEP, TableArea, TableLearner, TableLock
-from test_shots import BOTTOM, FLOOR, LEFT, RIGHT, STILL_BALLS, TOP, H, W, table
+from test_shots import BOTTOM, FLOOR, LEFT, RED, RIGHT, STILL_BALLS, TOP, WHITE, H, W, table
 from web import parse_args
 
 CAMERA = "crop=(460, 290, 1040, 740) straighten=1.0"
@@ -39,16 +39,18 @@ def test_the_table_is_learnt_from_ten_seconds_of_pictures():
     assert area.mask[200, 260] == 255 and area.mask[5, 5] == 0
 
 
-def test_the_dark_line_along_a_cushion_does_not_cut_into_the_table():
+def test_the_dark_line_along_a_cushion_is_not_on_the_playing_surface():
     # At the table the line where the cloth meets the bottom cushion is too dark for cloth, and cut a slit
-    # along the cushion from the bottom-left pocket into the table learnt.
+    # along the cushion from the bottom-left pocket into the table learnt. The playing surface ends at it,
+    # with a straight side all along.
     frames = samples()
     for frame in frames:
-        cv2.line(frame, (LEFT - 4, BOTTOM + 1), (250, BOTTOM + 1), (60, 40, 10), 2)
+        cv2.line(frame, (LEFT - 4, BOTTOM - 1), (250, BOTTOM - 1), (60, 40, 10), 2)
     area = learn(TableLock(ShotSettings()), frames)
-    assert area is not None
-    assert all(area.mask[BOTTOM + 1, x] == 255 for x in range(LEFT + 20, 250, 10))
-    assert area.mask[BOTTOM + 4, LEFT - 4] == 0  # the pocket is still not the table
+    assert area is not None and area.surface and len(area.outline) == 4
+    xs = range(LEFT + 25, RIGHT - 25, 10)  # past the corner pockets
+    assert all(area.mask[BOTTOM - 1, x] == 0 for x in xs)  # the line is off the surface all along the side
+    assert all(area.mask[BOTTOM - 4, x] == 255 for x in xs if abs(x - W // 2) > 20)  # the cloth by it is on
 
 
 def test_the_table_is_four_straight_sides_whatever_notches_its_edge_has():
@@ -62,20 +64,45 @@ def test_the_table_is_four_straight_sides_whatever_notches_its_edge_has():
     frames = [cv2.warpAffine(f, turn, (W, H), borderValue=FLOOR) for f in frames]
     area = learn(TableLock(ShotSettings()), frames)
     assert area is not None and len(area.outline) == 4
-    # The cushions' outer edge (8 px out from the cloth), turned the same way.
-    edge = np.array(
-        [[LEFT - 8, TOP - 8], [RIGHT + 8, TOP - 8], [RIGHT + 8, BOTTOM + 8], [LEFT - 8, BOTTOM + 8]]
-    )
+    # The playing surface: a rectangle inside the cushions (darker than the cloth), turned the same way.
+    edge = np.array([[LEFT, TOP], [RIGHT, TOP], [RIGHT, BOTTOM], [LEFT, BOTTOM]])
     expected = cv2.transform(edge.reshape(-1, 1, 2).astype(np.float32), turn).reshape(4, 2)
     assert np.abs(area.outline.reshape(4, 2) - expected).max() <= 2.5
 
 
 def test_the_pockets_are_cut_out_of_the_locked_table():
     area = learn(TableLock(ShotSettings()), samples())
-    (x0, y0), (x1, _), (_, y1) = area.outline.reshape(4, 2)[:3]
-    for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), ((x0 + x1) // 2, y0), ((x0 + x1) // 2, y1)):
-        assert area.mask[y + (2 if y == y0 else -2), x + (2 if x == x0 else -2 if x == x1 else 0)] == 0
-    assert area.mask[(y0 + y1) // 2, x0 + 2] == 255  # the cushion between the pockets is not cut
+    x0, y0, w, h = area.box
+    x1, y1, mid = x0 + w - 1, y0 + h - 1, x0 + w // 2
+    assert len(area.outline) == 4  # a rectangle: the corners are not cut off, the pockets are round holes
+    for x, y in ((x0 + 3, y0 + 3), (x1 - 3, y0 + 3), (x1 - 3, y1 - 3), (x0 + 3, y1 - 3)):
+        assert area.mask[y, x] == 0  # the corner pockets' mouths
+    assert area.mask[y0 + 3, x0 + 18] == 255 and area.mask[y0 + 18, x0 + 3] == 255  # past them
+    assert area.mask[y0 + 3, mid] == 0 and area.mask[y1 - 3, mid] == 0  # the middle pockets
+    assert area.mask[(y0 + y1) // 2, x0 + 2] == 255  # the cushion between the corners is not cut
+
+
+def test_balls_against_the_cushions_are_found_on_the_playing_surface():
+    # As at the table: the cushions' faces and the dark line under their noses stand out from the cloth, and
+    # balls lying against them joined them into strips that were thrown out (#48).
+    def with_noses(balls=()):
+        frame = table(balls)
+        cv2.rectangle(frame, (LEFT, TOP), (RIGHT, BOTTOM), (110, 70, 20), 1)  # the line under the noses
+        return frame
+
+    against = [
+        (LEFT + 7, 150, RED),
+        (LEFT + 7, BOTTOM - 22, WHITE),  # by a corner pocket's mouth (the test camera's ball rolls there)
+        (RIGHT - 7, 220, (40, 200, 230)),
+        (180, TOP + 7, WHITE),
+        (330, BOTTOM - 7, RED),
+    ]
+    area = learn(TableLock(ShotSettings()), [with_noses() for _ in range(20)])
+    assert area is not None and area.surface
+    found = find_balls(with_noses([*STILL_BALLS, *against]), ShotSettings(), area)
+    expected = sorted((x, y) for x, y, _ in [*STILL_BALLS, *against])
+    assert sorted((round(x), round(y)) for x, y in found.centres) == expected
+    assert len(find_balls(with_noses(), ShotSettings(), area)) == 0  # the noses alone are no balls
 
 
 def test_pictures_closer_together_than_the_step_are_not_counted_twice():
