@@ -400,7 +400,7 @@ function renderSound() {
   sound.disabled = busy;
   sound.textContent = view.sound ? "🔊 Sound on" : "🔇 Sound off";
   sound.setAttribute("aria-pressed", String(view.sound));
-  sound.setAttribute("aria-label", "Sound effects on the table screen");
+  sound.title = "Sound effects on the table screen";
 }
 
 $("#sound").addEventListener("click", () => send("sound", { on: !view.sound }));

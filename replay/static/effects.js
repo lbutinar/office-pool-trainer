@@ -5,8 +5,12 @@
 // The sounds are made by the browser (Web Audio), so there are no sound files to keep: a pot clicks, drops and
 // dings, a foul gets the sad trombone, a replay rewinds and a win gets a brass fanfare. They only play while the
 // sound switch on the remote is on: it is an open-plan office (decision record 0003, point 8). A sound file of
-// your own in the table PC's sounds folder, such as foul.mp3, plays instead of the built-in one (sounds.py). The animations always run, but are over within a second, so they never hold up the next replay. A
-// screen set to reduce motion gets none (screen.css).
+// your own in the table PC's sounds folder, such as foul.mp3, plays instead of the built-in one (sounds.py).
+//
+// The animations always run, but are over within a second, so they never hold up the next replay. A screen set
+// to reduce motion gets none (screen.css).
+//
+// `Effects.changes` is also loaded by tests/js/test_effects.js, outside a browser.
 "use strict";
 
 const Effects = (() => {
@@ -252,6 +256,7 @@ const Effects = (() => {
   // --- sound files of your own (sounds.py): fetched once, then played as they are, without the room echo
 
   const loaded = new Map(); // address -> promise of the decoded sound, or of null if it could not be read
+  const RETRY_MS = 30000; // a file that could not be read is tried again after this long, not on every look
 
   function load(ctx, url) {
     if (!loaded.has(url)) {
@@ -263,6 +268,7 @@ const Effects = (() => {
         .then((bytes) => ctx.decodeAudioData(bytes))
         .catch((error) => {
           console.warn(`Sound ${url} could not be played (${error.message}); using the built-in one.`);
+          setTimeout(() => loaded.delete(url), RETRY_MS); // maybe it was only being copied in, or the PC was busy
           return null;
         });
       loaded.set(url, sound);
@@ -273,6 +279,7 @@ const Effects = (() => {
   // `rate` above 1 plays the file higher (and a little quicker), like a record sped up.
   async function playFile(ctx, url, fallback, rate = 1) {
     const sound = await load(ctx, url);
+    if (ctx.state !== "running") return; // muted meanwhile: see allowed()
     if (!sound) {
       fallback();
       return;
@@ -293,13 +300,29 @@ const Effects = (() => {
     if (ctx) for (const url of Object.values(files)) load(ctx, url);
   }
 
+  const ALLOWED_WAIT_MS = 300;
+
+  // Whether the browser lets the page make sound now. While it doesn't (no click on the page yet, and Edge not
+  // started with --autoplay-policy), the audio clock stands still: sounds scheduled then would all play at
+  // once on the first click. So they are dropped instead. A context that was just made may take a moment to
+  // start, which is what the short wait is for.
+  function allowed(ctx) {
+    if (ctx.state === "running") return Promise.resolve(true);
+    const started = ctx.resume().then(
+      () => ctx.state === "running",
+      () => false,
+    );
+    const late = new Promise((resolve) => setTimeout(() => resolve(false), ALLOWED_WAIT_MS));
+    return Promise.race([started, late]);
+  }
+
   // Play the sounds for `events`: the file of your own for that moment if there is one (`files`, from the
-  // status), else the built-in sound.
-  function play(events, files = {}) {
+  // status), else the built-in sound. Nothing plays while the browser keeps the page quiet (see allowed()).
+  async function play(events, files = {}) {
     const wanted = events.filter((e) => e.type in SOUNDS);
     if (!wanted.length) return;
     const ctx = context();
-    if (!ctx) return;
+    if (!ctx || !(await allowed(ctx))) return;
     for (const e of wanted) {
       const builtIn = () => SOUNDS[e.type](ctx, e);
       if (files[e.type]) playFile(ctx, files[e.type], builtIn, e.type === "pot" ? potPitch(e) : 1);
@@ -364,8 +387,12 @@ const Effects = (() => {
     return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
-  document.addEventListener("keydown", unlock);
-  document.addEventListener("pointerdown", unlock);
+  if (typeof document !== "undefined") {
+    document.addEventListener("keydown", unlock);
+    document.addEventListener("pointerdown", unlock);
+  }
 
   return { changes, play, preload, restart, countUp, dropBall };
 })();
+
+if (typeof module === "object") module.exports = Effects; // for tests/js/test_effects.js (Node)
