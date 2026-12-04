@@ -171,6 +171,7 @@ def test_the_replay_shows_the_trails_on_the_table_camera():
     pictures = still(1) + rolling(3) + stopped(2)  # the white ball rolls from x 100 to 400 along y 200
     for i, frame in enumerate(pictures):
         shots.on_frame(i / FPS, frame)
+    shots.skip()  # the detector found the shot too, and its replay would play on (#39): replay a known clip
     shots.add(Shot(1.0, 4.0), now=6.0)  # replays 0.0 to 4.5
     picture = as_jpeg(table(STILL_BALLS))
     assert shots.moment(6.5) == (0.0, 0.5)
