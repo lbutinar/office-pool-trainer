@@ -350,12 +350,13 @@ function tapText(tap) {
   return `Last: foul by ${tap.name}${tap.kind ? `, ${FOUL_KINDS[tap.kind]}` : ""}`;
 }
 
-// The line under a player's name during a game: at the table with the run (break in snooker), and fouls.
-function scoreMeta(g, i) {
+// The line under a player's name during a game: at the table with the run (called as the kind's rules say:
+// a break in snooker), and fouls.
+function scoreMeta(g, i, rules) {
   const s = g.score;
   const p = s.players[i];
   const parts = [];
-  if (s.turn === p.id) parts.push(s.run ? `${g.kind === "snooker" ? "break" : "run"} ${s.run}` : "at the table");
+  if (s.turn === p.id) parts.push(s.run ? `${rules?.run || "run"} ${s.run}` : "at the table");
   if (p.fouls) parts.push(`${p.fouls} foul${p.fouls === 1 ? "" : "s"}`);
   return parts.join(" · ");
 }
@@ -401,7 +402,7 @@ function playingStrip(t) {
   const [a, b] = g.players;
   const s = g.score;
   const box = (p, i) =>
-    playerBox(p.name, scoreMeta(g, i), { right: i === 1, score: s.players[i].score, turn: s.turn === p.id });
+    playerBox(p.name, scoreMeta(g, i, t.rules?.[g.kind]), { right: i === 1, score: s.players[i].score, turn: s.turn === p.id });
   // With the scores either side, today's tally is smaller so it doesn't read as a third score.
   const clock = middle(g.kind, `today ${g.today[0]} – ${g.today[1]}`, minutes(g.elapsed), tapText(s.last_tap));
   clock.querySelector(".tally").classList.add("small");
