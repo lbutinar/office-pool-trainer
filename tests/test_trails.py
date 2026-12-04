@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from frames import as_jpeg, decode
@@ -16,6 +18,13 @@ def balls(*found: tuple[float, float, float]) -> Balls:
     """Balls at (x, y) pixels in the small picture, with how white each is."""
     centres = np.array([(x, y) for x, y, _ in found], float).reshape(-1, 2)
     return Balls(centres, BALL, np.array([w for _, _, w in found], float), PICTURE)
+
+
+def with_streaks(found: Balls, *streaks: tuple[float, float, float, float]) -> Balls:
+    """`found` and streaks with their middles at (x, y) pixels, running along (dx, dy) (a unit vector)."""
+    middles = np.array([(x, y) for x, y, _, _ in streaks], float).reshape(-1, 2)
+    directions = np.array([(dx, dy) for _, _, dx, dy in streaks], float).reshape(-1, 2)
+    return replace(found, streaks=middles, directions=directions)
 
 
 def play(trails: Trails, frames: list[Balls], start: float = 0.0) -> float:
@@ -261,3 +270,27 @@ def test_a_failure_in_the_trails_does_not_stop_the_shots(monkeypatch):
     while t.now < 6.0:  # the ball rolls for 2.5 s; 1 s after it stops the shot is over
         shots.on_frame(t.now, source.read())
     assert shots.status(t.now)["shots"] == 1
+
+
+def test_a_ball_blurred_while_it_rolls_fast_keeps_its_trail():
+    # A firm shot (#40): the cue ball lies still, is hit, rolls 40 px (3.3 ball widths) a frame, blurred
+    # into a streak, then slows down and is round again. The red stays put.
+    trails = Trails()
+    red = (400, 300, 0.15)
+    frames = [balls((100, 200, 0.85), red) for _ in range(10)]
+    frames += [with_streaks(balls(red), (100 + 40 * (i - 9), 200, 1.0, 0.0)) for i in range(10, 18)]
+    frames += [balls((420 + 10 * (i - 17), 200, 0.85), red) for i in range(18, 30)]
+    end = play(trails, frames)
+    (path,) = trails.paths(0.0, end)
+    assert path.cue and len(path.points) == 30  # one track, from where it lay, with every frame
+    assert path.points[0] == pytest.approx([100 / PICTURE, 200 / PICTURE])
+    assert path.points[10] == pytest.approx([140 / PICTURE, 200 / PICTURE])  # its first streak
+    assert path.whiteness == pytest.approx(0.85)  # the streaks' colour does not count
+
+
+def test_a_streak_goes_on_only_with_a_ball_lost_on_its_line():
+    trails = Trails()
+    frames = [balls((100, 200, 0.85)) for _ in range(10)]
+    frames.append(with_streaks(balls(), (100, 240, 1.0, 0.0)))  # 40 px below it, running across its way
+    play(trails, frames)
+    assert len(trails._tracks) == 2

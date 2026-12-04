@@ -11,6 +11,14 @@ so at a collision the cue ball stays the cue ball, even when it stops on the obj
 for longer than `LOST` seconds starts a new track when it shows again. Positions older than `keep` seconds are
 dropped, like the camera pictures (None keeps them all).
 
+A ball rolling fast is blurred into a streak, which is not found as a ball; without the streaks its trail
+stopped where it was last found while it was fast, and caught up only where it slowed down (#40). A streak
+goes with a track like a ball does, by its middle, but a round ball goes first and its colour does not count
+(blurred, it is the cloth's in part). A ball hit hard from where it lay can be further from there in the next
+frame than `MAX_JUMP` allows a ball not yet rolling: a streak whose line runs within `ALONG` ball widths of
+where a ball lost in the last `HIT` seconds was last found goes on with its track, as far as the fastest ball
+rolls.
+
 While a shot is replayed, every picture gets the tracks from the clip's start up to its own moment drawn
 over it (`paths`, `draw`). Only balls that rolled at least `MOVED` ball widths get a trail, so the balls that
 stayed put and the jitter of finding them get none. The cue ball's trail is white, the others' orange like
@@ -37,6 +45,9 @@ from shots import MAX_JUMP, Balls
 FASTEST = 175.0  # ball widths a second (10 m/s, a hard break): no ball rolls faster
 LOST = 0.5  # seconds a ball may be hidden and still go on with its track
 COLOUR = 10.0  # ball widths that a whiteness difference of 1 counts as, when pairing balls with tracks
+STREAK = 0.5  # ball widths a streak counts as further away than a ball, when pairing them with tracks
+ALONG = 1.0  # ball widths a ball lost may be from the line of a streak that goes on with its track
+HIT = 0.1  # seconds a ball may have been lost for its track to go on with a streak on its line
 MOVED = 1.0  # ball widths a ball must roll to get a trail
 WHITE_LEAST = 0.4  # the cue ball is at least this white (see shots.whiteness)
 WHITE_MARGIN = 0.1  # how much less white than the whitest ball the cue ball, or a piece of its track, may be
@@ -51,29 +62,35 @@ SUBPIXEL = 4  # bits of sub-pixel precision for drawing
 @dataclass
 class Track:
     """One ball's positions: times, and points in picture widths (x and y both divided by the width), with
-    its whiteness in each frame."""
+    its whiteness in each frame (None where it was a streak)."""
 
     times: list[float] = field(default_factory=list)
     points: list[tuple[float, float]] = field(default_factory=list)
-    whites: list[float] = field(default_factory=list)
+    whites: list[float | None] = field(default_factory=list)
     white: float = 0.0  # sum of `whites`
+    seen: int = 0  # how many of `whites` are not None
     number: int = 0  # never used again for another track of the same `Trails`
 
     @property
     def whiteness(self) -> float:
-        return self.white / len(self.times)
+        """How white its ball is, 0 when it was only ever a streak."""
+        return self.white / self.seen if self.seen else 0.0
 
-    def add(self, t: float, point: tuple[float, float], white: float) -> None:
+    def add(self, t: float, point: tuple[float, float], white: float | None) -> None:
         self.times.append(t)
         self.points.append(point)
         self.whites.append(white)
-        self.white += white
+        if white is not None:
+            self.white += white
+            self.seen += 1
 
     def trim(self, oldest: float) -> None:
         """Forget the positions from before `oldest`."""
         n = bisect.bisect_left(self.times, oldest)
         if n:
-            self.white -= sum(self.whites[:n])
+            gone = [w for w in self.whites[:n] if w is not None]
+            self.white -= sum(gone)
+            self.seen -= len(gone)
             del self.times[:n], self.points[:n], self.whites[:n]
 
     def velocity(self, fastest: float) -> np.ndarray:
@@ -114,17 +131,24 @@ class Trails:
         self.ball_width = 0.0  # in picture widths, from the last frame with balls
 
     def add(self, t: float, balls: Balls) -> None:
-        """The balls found in the frame at time `t`."""
+        """The balls and streaks found in the frame at time `t`."""
         with self._lock:
             if self.keep is not None:
                 for track in self._tracks:
                     track.trim(t - self.keep)
                 self._tracks = [tr for tr in self._tracks if tr.times]
-            if not len(balls) or not balls.picture_width:
+            if not balls.picture_width:
                 return
-            points = balls.centres / balls.picture_width
-            width = balls.width / balls.picture_width
-            self.ball_width = width
+            if balls.width:
+                self.ball_width = balls.width / balls.picture_width
+            width = self.ball_width
+            n = len(balls)  # the balls, then the streaks
+            points = np.concatenate((balls.centres, balls.streaks)) / balls.picture_width
+            if not len(points) or not width:
+                return
+            whites: list[float | None] = [float(w) for w in balls.whiteness] + [None] * len(balls.streaks)
+            colours = np.concatenate((balls.whiteness, np.zeros(len(balls.streaks))))
+            extra = np.where(np.arange(len(points)) < n, 0.0, STREAK)
             pairs = []
             for i, track in enumerate(self._tracks):
                 hidden = t - track.times[-1]
@@ -139,20 +163,44 @@ class Trails:
                     speed = FASTEST * width
                 reach = width * MAX_JUMP + speed * hidden
                 distances = np.linalg.norm(points - expected, axis=1)
-                costs = distances / width + COLOUR * np.abs(balls.whiteness - track.whiteness)
+                colour = COLOUR * np.abs(colours - track.whiteness) if track.seen else np.zeros(len(points))
+                colour[n:] = 0.0  # a streak's colour is partly the cloth's
+                costs = distances / width + colour + extra
                 pairs += [(costs[j], i, j) for j in np.flatnonzero(distances <= reach)]
             pairs.sort()
             taken_tracks, taken_balls = set(), set()
-            for _, i, j in pairs:  # the nearest, of the same colour, first
+            for _, i, j in pairs:  # the nearest, of the same colour, balls before streaks
                 if i in taken_tracks or j in taken_balls:
                     continue
                 taken_tracks.add(i)
                 taken_balls.add(j)
-                self._tracks[i].add(t, tuple(points[j]), float(balls.whiteness[j]))
+                self._tracks[i].add(t, tuple(points[j]), whites[j])
+            # A ball hit hard from where it lay: its first streak, on its way, further than MAX_JUMP.
+            pairs = []
+            for j in range(n, len(points)):
+                if j in taken_balls:
+                    continue
+                for i, track in enumerate(self._tracks):
+                    hidden = t - track.times[-1]
+                    if i in taken_tracks or hidden > HIT:
+                        continue
+                    away = points[j] - np.asarray(track.points[-1])
+                    distance = float(np.linalg.norm(away))
+                    direction = balls.directions[j - n]
+                    off_line = abs(float(away[0] * direction[1] - away[1] * direction[0]))
+                    if distance <= width * MAX_JUMP + FASTEST * width * hidden and off_line <= ALONG * width:
+                        pairs.append((distance, i, j))
+            pairs.sort()
+            for _, i, j in pairs:  # the nearest first
+                if i in taken_tracks or j in taken_balls:
+                    continue
+                taken_tracks.add(i)
+                taken_balls.add(j)
+                self._tracks[i].add(t, tuple(points[j]), None)
             for j in range(len(points)):
                 if j not in taken_balls:
                     track = Track(number=next(self._numbers))
-                    track.add(t, tuple(points[j]), float(balls.whiteness[j]))
+                    track.add(t, tuple(points[j]), whites[j])
                     self._tracks.append(track)
 
     def paths(self, start: float, end: float, whole: float | None = None) -> list[Path]:

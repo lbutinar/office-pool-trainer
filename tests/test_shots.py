@@ -114,6 +114,24 @@ def test_pockets_rails_people_and_arms_are_not_balls():
     assert len(find_balls(frame, ShotSettings())) == 0
 
 
+def test_a_ball_blurred_into_a_streak_is_a_streak_not_a_ball():
+    # A ball rolling fast is blurred along its way (#40): as wide as a ball, but much longer.
+    frame = table(STILL_BALLS)
+    cv2.line(frame, (200, 200), (240, 230), WHITE, 10, cv2.LINE_AA)
+    found = find_balls(frame, ShotSettings())
+    assert len(found) == 3  # the still balls only: a streak never makes a shot
+    (middle,) = found.streaks
+    assert middle == pytest.approx([220, 215], abs=1)
+    (direction,) = np.abs(found.directions)  # either way along it
+    assert direction == pytest.approx([0.8, 0.6], abs=0.05)
+
+
+def test_cues_and_arms_are_not_streaks():
+    frame = table([(420, 100, WHITE)], arm=200, cue=150)
+    found = find_balls(frame, ShotSettings())
+    assert len(found) == 1 and len(found.streaks) == 0
+
+
 def locked(settings: ShotSettings | None = None) -> TableLock:
     """A table lock that has learnt the empty table."""
     lock = TableLock(settings or ShotSettings())
