@@ -3,14 +3,18 @@
 Only the balls count. People walking round the table, a cue being lined up, an arm over the cloth or its
 shadow are not balls, so they never start or extend a shot. On every frame:
 
-1. Find the cloth by its colour: the typical colour of the middle of the picture, allowing for shadows.
-2. Find the balls: blobs that are completely surrounded by cloth, ball-sized for this table, round, and
-   not on the cushions. Pockets and rails touch the cloth's edge, specks of light on the cushions are too
-   close to it, and an arm or a cue reaching in is too big or too thin.
+1. Find the table: the cloth's colour is the typical colour of the middle of the picture, allowing for shadows
+   and for the cloth looking a little different towards the edges.
+2. Find the balls: blobs on the table whose colour stands out from the cloth around them (not from one cloth
+   colour for the whole table: the lamp lights the cloth unevenly, and the camera's exposure changes),
+   ball-sized for this table, round or oval, and not on the cushions. Pockets and rails touch the table's
+   edge, specks of light on the cushions are too close to it, and an arm or a cue reaching in is too big or
+   too thin.
 3. Match every ball with the nearest ball a frame ago and `gap` seconds ago (only when each is the other's
    nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
-   it is `move` ball widths or more from its match. Comparing with a moment ago as well as the last frame
-   also sees a ball that is only creeping.
+   it is `move` ball widths or more from its match, and from every spot a ball was found on in the `jitter`
+   seconds before that: a still ball found a few pixels off, back and forth, keeps coming back to them.
+   Comparing with a moment ago as well as the last frame also sees a ball that is only creeping.
 
 A shot starts with the first frame in which a ball moved and ends once no ball has moved for `still`
 seconds. Ball movement that is too short (a nudge) or too long (racking) is not a shot. All thresholds are
@@ -43,13 +47,19 @@ class ShotSettings:
     width: int = 520  # width of the small picture the balls are found on, in pixels
     gap: float = 0.3  # seconds back to the second picture a ball is compared with
     move: float = 0.15  # how far a ball must move to count, in ball widths
-    cloth_hue: int = 5  # how far a colour's hue (0-179) may be from the cloth's to count as cloth
+    jitter: float = 1.0  # seconds before `gap` of spots a ball must have left to count as moving
+    cloth_hue: int = 12  # how far a colour's hue (0-179) may be from the cloth's to count as cloth
     cloth_shadow: float = 0.35  # how dark the cloth may get in a shadow, as a share of its brightness
     cloth_saturation: float = 0.4  # how grey the cloth may get, as a share of its colour strength
     ball_min: float = 0.015  # the smallest ball, as a share of the cloth's width
     ball_max: float = 0.045  # the largest ball, as a share of the cloth's width
     roundness: float = 0.6  # the least share of its bounding box a ball fills (a circle fills 0.79)
+    # How many times wider than tall (or taller than wide) a ball may look. --straighten stretches the picture
+    # towards its edges, so balls near the cushions look like ovals up to about 1.8 times as wide as tall.
+    aspect: float = 2.2
     edge: float = 0.02  # how far a ball's centre must be from the cloth's edge, as a share of its width
+    contrast: float = 35.0  # how far a ball's colour is from the cloth around it (CIELAB distance, 0-255)
+    surround: float = 0.06  # how far around a spot the cloth's colour is taken from, as a share of the width
 
 
 @dataclass(frozen=True)
@@ -109,9 +119,25 @@ def whiteness(hsv: np.ndarray) -> float:
     return float(np.mean(pixels[:, 2] * (1 - pixels[:, 1])))
 
 
+def stands_out(small: Frame, s: ShotSettings) -> np.ndarray:
+    """Pixels whose colour is at least `contrast` from the typical colour around them (the median of a square
+    `surround` wide, much bigger than a ball, so it is the cloth's colour there). 255 where it stands out."""
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
+    # The cloth changes colour only slowly across the table, so it is taken on a picture a quarter the size
+    # (a median over a big square costs a lot more than the rest of finding the balls) and scaled back up.
+    h, w = lab.shape[:2]
+    tiny = cv2.resize(lab, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
+    size = max(3, round(s.surround * tiny.shape[1]) // 2 * 2 + 1)  # odd, as medianBlur needs
+    around = cv2.resize(cv2.medianBlur(tiny, size), (w, h), interpolation=cv2.INTER_LINEAR)
+    diff = cv2.absdiff(lab, around).astype(np.float32)
+    squared = cv2.transform(cv2.multiply(diff, diff), np.ones((1, 3), np.float32))  # summed over L, a and b
+    return (squared >= s.contrast**2).astype(np.uint8) * 255
+
+
 def find_balls(frame: Frame, s: ShotSettings) -> Balls:
     """The balls on the cloth in one camera picture."""
-    hsv = cv2.cvtColor(shrink(frame, s.width), cv2.COLOR_BGR2HSV)
+    small = shrink(frame, s.width)
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     cloth = cloth_mask(hsv, s)
     contours, _ = cv2.findContours(cloth, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
@@ -120,9 +146,9 @@ def find_balls(frame: Frame, s: ShotSettings) -> Balls:
     cloth_width = cv2.boundingRect(table)[2]
     inside = np.zeros_like(cloth)
     cv2.drawContours(inside, [table], -1, 255, -1)
-    # Holes in the cloth: whatever lies on it and is surrounded by it. Closing first fills in balls whose
-    # colour is partly close to the cloth's (a blue ball on blue cloth).
-    holes = cv2.bitwise_and(inside, cv2.bitwise_not(cloth))
+    # Whatever lies on the table and stands out from the cloth around it. Closing fills in balls whose colour
+    # is partly close to the cloth's (a blue ball on blue cloth).
+    holes = cv2.bitwise_and(inside, stands_out(small, s))
     kernel = np.ones((3, 3), np.uint8)
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     from_edge = cv2.distanceTransform(inside, cv2.DIST_L2, 3)
@@ -134,7 +160,7 @@ def find_balls(frame: Frame, s: ShotSettings) -> Balls:
         width = float(np.sqrt(4 * area / np.pi))  # of a circle with the same area
         if (
             smallest <= width <= largest
-            and max(bw, bh) <= 1.5 * min(bw, bh)
+            and max(bw, bh) <= s.aspect * min(bw, bh)
             and area >= s.roundness * bw * bh
             and from_edge[round(centroids[i][1]), round(centroids[i][0])] >= s.edge * cloth_width
         ):
@@ -164,6 +190,15 @@ def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
     return moved
 
 
+def on_earlier_spots(now: Balls, earlier: list[Balls], move: float) -> set[int]:
+    """Indexes of the balls in `now` that are less than `move` ball widths from a ball in any of `earlier`."""
+    spots = [b.centres for b in earlier if len(b)]
+    if not len(now) or not spots:
+        return set()
+    dist = np.linalg.norm(now.centres[:, None, :] - np.concatenate(spots)[None, :, :], axis=2)
+    return set(np.flatnonzero(dist.min(axis=1) < move * now.width).tolist())
+
+
 class BallTracker:
     """Finds the balls in each frame and counts the ones that moved."""
 
@@ -175,21 +210,29 @@ class BallTracker:
         self._recent.clear()
 
     def measure(self, t: float, frame: Frame) -> tuple[Balls, int | None]:
-        """The balls in `frame` and how many of them moved; None until there is an older picture to compare
-        with (at the start, and after a gap in the frames)."""
-        balls = find_balls(frame, self.settings)
+        """The balls in `frame` and how many of them moved; None until there is a picture `gap` old to
+        compare with (at the start, and after a gap in the frames).
+
+        A ball lying still can be found a few pixels off from frame to frame (a shadow beside it that counts
+        as cloth in one frame and not in the next), which looks like a move. It jumps back and forth between
+        the same few spots, though, while a rolling ball leaves its spots behind. So a ball counts as moving
+        only if it is also `move` ball widths from every spot a ball was found on in the `jitter` seconds
+        before `gap` ago."""
+        s = self.settings
+        balls = find_balls(frame, s)
         recent = self._recent
         if recent and t - recent[-1][0] > MAX_FRAME_GAP:
             recent.clear()  # the camera was away: older pictures don't compare
-        gap = self.settings.gap
-        # Keep only the newest picture that is at least `gap` old, and everything after it.
-        while len(recent) > 1 and recent[1][0] <= t - gap:
+        # Keep the newest picture that is at least `gap` + `jitter` old, and everything after it.
+        while len(recent) > 1 and recent[1][0] <= t - s.gap - s.jitter:
             recent.popleft()
+        older = [b for tb, b in recent if tb <= t - s.gap]  # oldest first, the last one `gap` ago
         moved = None
-        if recent:
-            moved = moved_balls(balls, recent[-1][1], self.settings.move)  # since the last frame
-            if recent[0][0] <= t - gap:
-                moved |= moved_balls(balls, recent[0][1], self.settings.move)  # since `gap` ago
+        if older:
+            moved = moved_balls(balls, recent[-1][1], s.move)  # since the last frame
+            moved |= moved_balls(balls, older[-1], s.move)  # since `gap` ago
+            if s.jitter > 0:
+                moved -= on_earlier_spots(balls, older, s.move)
         recent.append((t, balls))
         return balls, None if moved is None else len(moved)
 

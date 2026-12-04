@@ -93,6 +93,15 @@ def test_finds_every_ball_blue_on_blue_included():
     assert 10 <= balls.width <= 14
 
 
+def test_balls_stretched_into_ovals_are_found():
+    # --straighten stretches balls near the cushions: at the table up to 16 x 9 pixels on this picture (#38).
+    frame = table(STILL_BALLS)
+    for x, y in ((80, 150), (440, 300)):
+        cv2.ellipse(frame, (x, y), (8, 4), 0, 0, 360, WHITE, -1, cv2.LINE_AA)
+    found = sorted((round(x), round(y)) for x, y in find_balls(frame, ShotSettings()).centres)
+    assert found == [(80, 150), (150, 120), (350, 250), (420, 100), (440, 300)]
+
+
 def test_pockets_rails_people_and_arms_are_not_balls():
     frame = table(arm=200, cue=150, person=100, shadow=300)
     assert len(find_balls(frame, ShotSettings())) == 0
@@ -191,6 +200,45 @@ def test_a_gap_in_the_frames_drops_the_shot_under_way():
     for i, frame in enumerate(stopped(4)):  # the camera was away for 3 s and comes back with the ball still
         assert detector.update(5.0 + i / FPS, frame) is None
     assert not detector.moving
+
+
+def jittering(s: float, rng, red: list[float] | None = None):
+    """A white ball lying near the bottom cushion that the camera finds a few pixels off, back and forth, and
+    misses in some frames: a shadow on the cloth beside it, as measured at the table (#38). `red` gives a red
+    ball's x in each frame, rolling along y=200, while the white ball jitters."""
+    frames = []
+    for i in seconds(s):
+        balls = list(STILL_BALLS)
+        if red is not None:
+            balls.append((red[i], 200, RED))
+        if rng.random() < 0.6:
+            balls.append((200, 312 + rng.choice([0, 2, 3]), WHITE))
+        frames.append(table(balls))
+    return frames
+
+
+def test_a_ball_jittering_on_the_spot_is_not_a_shot():
+    detector, found = run(jittering(20, np.random.default_rng(2)))
+    assert found == [] and not detector.moving
+
+
+def test_a_jittering_ball_does_not_stretch_a_shot():
+    rng = np.random.default_rng(3)
+    rolls = [100 + 300 * (1 - (1 - i / 60) ** 2) for i in range(1, 61)]  # 2 s, slowing down to a stop
+    before, after = [100.0] * 60, [400.0] * 180
+    frames = jittering(2, rng, red=before) + jittering(2, rng, red=rolls) + jittering(6, rng, red=after)
+    _, found = run(frames)
+    assert len(found) == 1
+    assert found[0][1].duration == pytest.approx(2.0, abs=0.3)
+
+
+def test_a_ball_rolling_straight_back_over_its_path_is_one_shot():
+    # Hit straight at the cushion: out at 300 px/s, then back the same way, slowing down to a stop.
+    out = [table([*STILL_BALLS, (100 + 10 * i, 200, WHITE)]) for i in range(1, 31)]
+    back = [table([*STILL_BALLS, (400 - 300 * (1 - (1 - i / 60) ** 2), 200, WHITE)]) for i in range(1, 61)]
+    _, found = run(stopped(1, x=100) + out + back + stopped(3, x=100))
+    assert len(found) == 1
+    assert found[0][1].duration == pytest.approx(3.0, abs=0.3)
 
 
 @pytest.mark.parametrize(("move", "found"), [(0.15, 1), (1.0, 0)])

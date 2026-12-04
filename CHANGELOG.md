@@ -82,3 +82,14 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   only 9 fps), and the camera opens in about 1 s instead of about 14 s on Windows.
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
+### Fixed
+- Balls lying still no longer count as moving (#38). It made shots out of nothing at the table, kept a shot
+  going after its balls stopped and cut replays off, and drew trails where there was no ball. The ball finder
+  compared every pixel with one cloth colour taken from the middle of the table; under the lamp, and as the
+  camera's exposure changed, parts of the cloth came out a different shade, were taken for not cloth and
+  broke up into specks that looked like balls. A ball is now what stands out from the cloth around it
+  (`--ball-contrast`, `--ball-surround`), and `--cloth-hue`, now only for the table's outline, allows 12 (was
+  5). `--straighten` also stretches balls near the cushions into ovals, which the ball finder took for not
+  round, so they were found in some frames and not in others, a few pixels off each time. Balls may now look
+  up to 2.2 times as wide as tall (`--ball-aspect`). A ball also counts as moving only once it has left every spot a ball was
+  found on in the second before (`--shot-jitter`, 1 s; 0 turns it off).
