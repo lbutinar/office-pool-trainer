@@ -3,6 +3,15 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Sound effects and animations on the table screen (#33). A ball drops past the score after a pot (in its
+  colour in snooker), the score counts up, the player's box flashes red after a foul, the player now at the
+  table lights up green, the picture fades in when a replay starts, and the winner's name grows in. A sound
+  switch at the top of the remote adds the sounds: a pot clicks, drops and dings, a foul gets the sad trombone,
+  a replay rewinds, and a win gets a brass fanfare. A sound file of your own in the `sounds` folder inside
+  `--data` (for example `foul.mp3`) plays instead of the built-in one, a `pot` file higher for snooker balls
+  worth more; `--sounds` picks another folder. Sound is off until someone turns it on, and the switch is saved,
+  so it stays after a deploy. Run `install-app-task.ps1` again on the table PC so Edge may play sound without a
+  click.
 - Deploys warn on their GitHub Actions page (*Table PC setup is out of date*) when the table PC's app task
   was set up by an older `install-app-task.ps1` and needs it run again. A deploy only restarts the task, so
   after the phone remote arrived, the table PC kept listening on itself only until the script was run again.

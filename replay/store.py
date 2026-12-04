@@ -166,6 +166,20 @@ class Store:
             (command_id, action, json.dumps(answer), now),
         )
 
+    # --- settings
+
+    def setting(self, name: str, default: str | None = None) -> str | None:
+        """A saved setting, or `default` if it was never set."""
+        row = self._one("SELECT value FROM settings WHERE name = ?", (name,))
+        return default if row is None else row["value"]
+
+    def set_setting(self, name: str, value: str) -> None:
+        self._run(
+            "INSERT INTO settings (name, value) VALUES (?, ?)"
+            " ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+            (name, value),
+        )
+
     # --- players
 
     def players(self) -> list[Player]:

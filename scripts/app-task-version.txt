@@ -2,4 +2,5 @@
 # deploy then warns until someone runs the script again on the table PC (see docs/deployment.md).
 # 1: the app task, the Edge screen task and the desktop shortcut.
 # 2: phones can reach the remote: --host 0.0.0.0, the firewall rule, and --data outside the app folder.
-2
+# 3: Edge may play the screen's sound effects without a click first (--autoplay-policy).
+3
