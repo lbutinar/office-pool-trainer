@@ -101,6 +101,10 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- A shot found while a replay is playing no longer cuts that replay off, trails and all (#39). The replay
+  plays to its end; the newer shot is not replayed by itself, since it is nearly always a ball still settling
+  or a false shot, but it is the last shot, so *Replay last shot* plays it. The log says which shots were not
+  replayed.
 - Ball trails keep up with fast balls on the replay (#40). A ball rolling fast is blurred into a streak, which
   was not found as a ball: its trail stopped where the ball was last seen and caught up only where it slowed
   down, and a ball hit hard started its trail late, away from where it lay. Streaks as wide as a ball and up
