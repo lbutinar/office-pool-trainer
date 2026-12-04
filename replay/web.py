@@ -34,10 +34,12 @@ from options import (  # noqa: E402
     check_shot_options,
     make_feeds,
     shot_settings,
+    table_camera_key,
 )
 from shot_replay import ShotReplay  # noqa: E402
 from shots import ShotDetector  # noqa: E402
 from store import DB_NAME, Store  # noqa: E402
+from table_area import TableLock  # noqa: E402
 from webapp import create_app  # noqa: E402
 
 log = logging.getLogger("web")
@@ -45,6 +47,7 @@ log = logging.getLogger("web")
 # Next to the repo for development (git ignores it). The table PC passes a folder a deploy never replaces.
 DEFAULT_DATA = Path(__file__).resolve().parent.parent / "data"
 ANY_HOST = "0.0.0.0"  # noqa: S104
+TABLE_FILE = "table.json"  # in --data: where the table is in the picture, locked in place (table_area.py)
 
 KEYS = (
     "a shot replays   d fixed delay   l live   v virtual table   r replay last shot   "
@@ -142,7 +145,8 @@ def main() -> None:
     args = parse_args()
     setup_logging(args.log_file)
     shot, clip = shot_settings(args)
-    shots = ShotReplay(ShotDetector(shot), clip, history=args.history, trails=not args.no_trails)
+    locked = TableLock(shot, Path(args.data) / TABLE_FILE, table_camera_key(args))
+    shots = ShotReplay(ShotDetector(shot, locked), clip, history=args.history, trails=not args.no_trails)
     table, stroke = make_feeds(args, history=args.history, on_table_frame=shots.on_frame)
     store = Store(Path(args.data) / DB_NAME)
     games = Table(store, shots, default_kind=args.game)

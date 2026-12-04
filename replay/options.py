@@ -147,7 +147,15 @@ SHOT_OPTIONS = [
         "--ball-edge",
         "edge",
         float,
-        "how far a ball's centre must be from the cloth's edge, as a share of its width",
+        "how far a ball's centre must be from the cloth's edge, as a share of its width, until the table is"
+        " learnt",
+    ),
+    (
+        "--ball-nose",
+        "nose",
+        float,
+        "on the table learnt, how far inside the cushions' noses a ball's centre must be, as a share of the"
+        " playing surface's width",
     ),
 ]
 
@@ -196,6 +204,8 @@ def check_shot_options(p: argparse.ArgumentParser, args: argparse.Namespace) -> 
         p.error("--cloth-hue must be 0 to 90")
     if not 0 <= args.ball_edge < 0.5:
         p.error("--ball-edge must be 0 to 0.5")
+    if not 0 <= args.ball_nose < 0.5:
+        p.error("--ball-nose must be 0 to 0.5")
     if args.ball_aspect < 1:
         p.error("--ball-aspect must be at least 1")
     if args.ball_contrast <= 0:
@@ -225,6 +235,16 @@ def shot_settings(args: argparse.Namespace) -> tuple[ShotSettings, ClipSettings]
     values = {field: getattr(args, option[2:].replace("-", "_")) for option, field, _, _ in SHOT_OPTIONS}
     clip = ClipSettings(before=args.replay_before, after=args.replay_after, longest=args.replay_longest)
     return ShotSettings(**values), clip
+
+
+def table_camera_key(args: argparse.Namespace) -> str:
+    """The options that shape the table picture, as text. The table locked in place (table_area.py) is learnt
+    again when this changes."""
+    return (
+        f"size={args.width}x{args.height} rotate={args.rotate} crop={args.crop} straighten={args.straighten} "
+        f"lens={args.lens_focal:g}@{args.lens_centre[0]:g},{args.lens_centre[1]:g} tilt={args.tilt:g} "
+        f"shot-width={args.shot_width}"
+    )
 
 
 def make_feed(

@@ -273,7 +273,8 @@ def create_app(
         if frame is None:
             return {"connected": False}
         kind = GAME_KINDS.get(games.kind())  # None for a game of a kind no longer known: balls not told
-        return {"connected": True, **table_layout(frame, shots.detector.settings, kind)}
+        detector = shots.detector
+        return {"connected": True, **table_layout(frame, detector.settings, kind, detector.table.area)}
 
     @app.get("/api/table")
     async def table_view(after: int | None = None, settings: int | None = None) -> dict:

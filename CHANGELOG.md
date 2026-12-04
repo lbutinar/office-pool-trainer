@@ -78,6 +78,13 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - The app logs the size and frame rate each camera really delivers.
 
 ### Changed
+- The table is locked in place (#50). The camera doesn't move, so the app learns where the table is from its
+  first 10 seconds of pictures and keeps it there, instead of finding it again from the cloth's colour on
+  every frame; each frame only looks for the balls on it. The table is four straight sides with six pockets,
+  fitted to the cloth's edge, so the virtual table draws a clean table that no longer wobbles or has notches,
+  and it is the same table the balls are looked for on. The table is saved in `table.json` in the `--data` folder and used
+  again after a restart or a deploy; it is learnt again by itself when the camera options (`--crop`,
+  `--straighten`, ...) change. If the camera is moved, delete `table.json` and restart the app.
 - A shot replay fills the table picture: the small live picture in the corner is gone during shot replays. It
   stays in fixed delay mode (`d`), where the table is never shown live, and *Live inset* (`i`) now works there
   only.
@@ -94,6 +101,14 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 - Buffered frames are stored as JPEG (`--jpeg-quality`, default 85), so 10 s of 1080p takes about
   100 MB instead of about 2 GB.
 ### Fixed
+- Balls against a cushion are found, and the cushions no longer make shots out of nothing (#48). The table
+  found from the cloth's colour took in the cushions' faces, and they and the dark line under their noses
+  stood out from the cloth: a ball against a cushion joined them into a long strip that was thrown out, and
+  the strips flickered into "balls" that jittered. Balls are now looked for only on the playing surface
+  inside the cushions' noses, learnt with the table, with the six pockets cut out where their holes really
+  reach in. A ball's centre must be `--ball-nose` (0.6 % of the width) inside it; `--ball-edge` is used only
+  until the table is learnt. On a minute filmed at the table with nobody playing, 7 replays of nothing are
+  now none, and about one more ball is found per frame.
 - The phone remote gets back in touch with the table PC after the phone was locked or the browser was in the
   background, so a game can be ended from it mid-game (#47). When a phone sleeps or changes network, the
   connection a request was using can die without the browser ever saying so, and the remote waited for it
@@ -111,8 +126,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   round, so they were found in some frames and not in others, a few pixels off each time. Balls may now look
   up to 2.2 times as wide as tall (`--ball-aspect`). A ball also counts as moving only once it has left every
   spot a still ball was found on in the second before (`--shot-jitter`, 1 s; 0 turns it off). As the wider
-  hue lets jeans or a shirt touching the cloth join the table, the table is cut to the box it usually fills
-  over the last minute.
+  hue lets jeans or a shirt touching the cloth join the table, the table is now learnt once and locked in
+  place (see *Changed*).
 - The cue ball's trail no longer turns orange partway through a replay (#44). Which ball is the cue ball was
   decided again on every picture, from only the part of the shot shown so far, and went to the whitest ball
   that had rolled: once a pale ball that looked whiter under the lamp was hit, it took the white trail. It is

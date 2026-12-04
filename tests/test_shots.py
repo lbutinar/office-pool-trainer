@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 import pytest
 from shots import Balls, ShotDetector, ShotSettings, find_balls, moved_balls
+from table_area import LEARN_SECONDS, LEARN_STEP, TableLock
 
 FPS = 30
 W, H = 520, 370  # the size the detector works at, so the drawing is what it sees
@@ -113,20 +114,53 @@ def test_pockets_rails_people_and_arms_are_not_balls():
     assert len(find_balls(frame, ShotSettings())) == 0
 
 
+def locked(settings: ShotSettings | None = None) -> TableLock:
+    """A table lock that has learnt the empty table."""
+    lock = TableLock(settings or ShotSettings())
+    for i in range(round(LEARN_SECONDS / LEARN_STEP)):
+        lock.update(i * LEARN_STEP, table())
+    assert lock.area is not None
+    return lock
+
+
+def test_on_the_locked_table_pockets_are_not_balls_and_a_ball_against_the_cushion_is():
+    area = locked().area
+    assert len(find_balls(table(), ShotSettings(), area)) == 0
+    balls = find_balls(table([*STILL_BALLS, (40, 200, WHITE)]), ShotSettings(), area)
+    assert sorted((round(x), round(y)) for x, y in balls.centres) == [
+        (40, 200),
+        (150, 120),
+        (350, 250),
+        (420, 100),
+    ]
+
+
 def test_something_of_the_cloths_colour_touching_the_table_does_not_make_it_bigger():
     frame = table(STILL_BALLS, jeans=260)
     # Taken alone, the jeans join the cloth and the button on them looks like a ball.
     assert (260, 354) in [(round(x), round(y)) for x, y in find_balls(frame, ShotSettings()).centres]
-    usual = find_balls(table(STILL_BALLS), ShotSettings()).cloth_box
-    found = sorted((round(x), round(y)) for x, y in find_balls(frame, ShotSettings(), usual).centres)
+    found = sorted((round(x), round(y)) for x, y in find_balls(frame, ShotSettings(), locked().area).centres)
     assert found == [(150, 120), (350, 250), (420, 100)]
 
 
 def test_someone_in_jeans_leaning_on_the_table_is_not_a_shot():
     # Review of #45: the button moving with them would have been a ball rolling.
     leaning = [table(STILL_BALLS, jeans=230 + 2 * i) for i in range(30)]
-    detector, found = run(still(3) + leaning + still(3))
+    detector = ShotDetector(table=locked())
+    found = [s for i, f in enumerate(still(3) + leaning + still(3)) if (s := detector.update(i / FPS, f))]
     assert found == []
+    assert detector.balls == 3
+
+
+def test_the_detector_locks_the_table_once_it_has_learnt_it():
+    detector, _ = run(still(LEARN_SECONDS + 0.5))
+    area = detector.table.area
+    assert area is not None
+    # Someone in blue jeans against the rail later does not change it.
+    run_on = [table(STILL_BALLS, jeans=260) for _ in seconds(2)]
+    for i, frame in enumerate(run_on):
+        detector.update(LEARN_SECONDS + 1 + i / FPS, frame)
+    assert detector.table.area is area
     assert detector.balls == 3
 
 
