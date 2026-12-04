@@ -18,7 +18,7 @@ const Effects = (() => {
 
   // The events between two statuses of the same server run, in the order to show them. `side` is 0 or 1: the
   // player's place in the game, the same as their box on the strip. A snooker pot also has the ball's points
-  // and colour, from the status's `snooker_balls`.
+  // and colour, from the kind's `rules` in the status.
   function changes(prev, next) {
     if (!prev || !next || prev.started !== next.started) return [];
     const out = [];
@@ -37,7 +37,7 @@ const Effects = (() => {
       // Tap ids only go up, so an older last tap means one was taken back (Undo): nothing to celebrate.
       if (tap && tap.action !== "swap" && (!oldTap || tap.id > oldTap.id)) {
         const event = { type: tap.action, side: side(tap.player), ball: tap.ball };
-        const ball = tap.ball && (nt.snooker_balls || []).find((b) => b.ball === tap.ball);
+        const ball = tap.ball && (nt.rules?.[ng.kind]?.balls || []).find((b) => b.ball === tap.ball);
         if (ball) Object.assign(event, { points: ball.points, colour: ball.colour });
         out.push(event);
       }

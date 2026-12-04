@@ -166,8 +166,9 @@ takes it for: big enough to read, with the pool balls' numbers and stripes. The 
 find wait in a tray under the table, and a ball it can't tell gets a "?". Set the balls up and compare: a ball
 in the tray is one the app does not see, so it can't tell when that ball moves (see
 [docs/shot-detection.md](docs/shot-detection.md) for what to tune). The game is the one being played or set
-up on the remote, else the last one played, else `--game`. The kinds of game and their balls are in
-`replay/game_kinds.py`: a new kind of game is one entry there.
+up on the remote, else the last one played, else `--game`. The kinds of game, their balls and how each is
+scored (points or balls, foul penalties, the remote's buttons) are in `replay/game_kinds.py`: a new kind of
+game is one entry there, with nothing else to change.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
 itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and

@@ -272,7 +272,7 @@ def create_app(
         frame = newest_frame(table)
         if frame is None:
             return {"connected": False}
-        kind = GAME_KINDS[games.kind()]
+        kind = GAME_KINDS.get(games.kind())  # None for a game of a kind no longer known: balls not told
         return {"connected": True, **table_layout(frame, shots.detector.settings, kind)}
 
     @app.get("/api/table")
