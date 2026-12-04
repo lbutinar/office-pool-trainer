@@ -18,6 +18,11 @@ it was replaced by this one.
    everything outside it (rails, floor, people around the table) is ignored. The hue allows a lot, because
    the cloth is not the same colour all over: on 4 December 2026 the lamp and the camera's exposure made the
    left third of the cloth 4 to 6 hue steps off the middle, and with 5 that third was taken for not cloth.
+   So something of a similar blue touching the cloth (jeans or a shirt against the rail, a blue mat) can join
+   the largest patch. The table is therefore cut to the box it usually fills: the median of each side of its
+   outline over the last minute (`TABLE_MEMORY`, every 0.5 s), grown by `--ball-edge`. Someone leaning on the
+   table for a while doesn't move that box. If the camera is moved, the box follows within half a minute; after
+   a gap in the camera's picture it is taken afresh.
 3. **Balls** stand out from the cloth around them: every pixel is compared with the typical colour (the
    median) of a square `--ball-surround` wide (6 % of the picture's width, several balls wide) around it,
    and those at least `--ball-contrast` (35, a CIELAB distance) from it are not cloth. Outside the table

@@ -20,11 +20,14 @@ RAIL = (25, 25, 30)
 FLOOR = (90, 140, 190)
 SKIN = (120, 150, 210)
 CUE = (60, 110, 160)
+JEANS = hsv_colour(104, 120, 205)  # close enough to the cloth's hue to count as cloth
 WHITE, RED, BLUE = (240, 240, 240), (40, 60, 220), hsv_colour(103, 157, 115)
 LEFT, RIGHT, TOP, BOTTOM = 30, 490, 40, 330  # the cloth, inside the cushions
 
 
-def table(balls=(), arm=None, cue=None, shadow=None, person=None, noise=0.0, rng=None) -> np.ndarray:
+def table(
+    balls=(), arm=None, cue=None, shadow=None, person=None, noise=0.0, rng=None, jeans=None
+) -> np.ndarray:
     """The table from above. `balls` are (x, y, colour); the others are drawn over it when given."""
     frame = np.full((H, W, 3), FLOOR, np.uint8)
     if person is not None:  # someone walking past, on the floor beside the table
@@ -35,6 +38,9 @@ def table(balls=(), arm=None, cue=None, shadow=None, person=None, noise=0.0, rng
     for px in (LEFT - 4, W // 2, RIGHT + 4):
         for py in (TOP - 4, BOTTOM + 4):
             cv2.circle(frame, (px, py), 14, (10, 10, 10), -1)  # pockets
+    if jeans is not None:  # someone in jeans leaning on the rail at the bottom, a white button at `jeans`
+        cv2.rectangle(frame, (200, BOTTOM + 8), (320, H), JEANS, -1)
+        cv2.circle(frame, (round(jeans), 354), 6, WHITE, -1, cv2.LINE_AA)
     if shadow is not None:  # a player's shadow sliding over the cloth
         cv2.ellipse(frame, (round(shadow), 200), (60, 35), 0, 0, 360, SHADOW, -1)
     for x, y, colour in balls:
@@ -105,6 +111,23 @@ def test_balls_stretched_into_ovals_are_found():
 def test_pockets_rails_people_and_arms_are_not_balls():
     frame = table(arm=200, cue=150, person=100, shadow=300)
     assert len(find_balls(frame, ShotSettings())) == 0
+
+
+def test_something_of_the_cloths_colour_touching_the_table_does_not_make_it_bigger():
+    frame = table(STILL_BALLS, jeans=260)
+    # Taken alone, the jeans join the cloth and the button on them looks like a ball.
+    assert (260, 354) in [(round(x), round(y)) for x, y in find_balls(frame, ShotSettings()).centres]
+    usual = find_balls(table(STILL_BALLS), ShotSettings()).cloth_box
+    found = sorted((round(x), round(y)) for x, y in find_balls(frame, ShotSettings(), usual).centres)
+    assert found == [(150, 120), (350, 250), (420, 100)]
+
+
+def test_someone_in_jeans_leaning_on_the_table_is_not_a_shot():
+    # Review of #45: the button moving with them would have been a ball rolling.
+    leaning = [table(STILL_BALLS, jeans=230 + 2 * i) for i in range(30)]
+    detector, found = run(still(3) + leaning + still(3))
+    assert found == []
+    assert detector.balls == 3
 
 
 def test_a_picture_without_cloth_has_no_balls():
