@@ -175,6 +175,12 @@ const Effects = (() => {
 
   const BALL_POINTS = { red: 1, yellow: 2, green: 3, brown: 4, blue: 5, pink: 6, black: 7 };
 
+  // How much higher a pot sounds for a snooker ball: a semitone for every point over a red's one (a black is
+  // half an octave up). 1 for a pool ball.
+  function potPitch(event) {
+    return 2 ** (((BALL_POINTS[event.ball] || 1) - 1) / 12);
+  }
+
   // A ball potted: the click of the cue ball on it, the knock as it drops into the pocket and a little rattle,
   // then a bright "ding-ding". In snooker the ding is a step higher for every point the ball is worth.
   function pot(ctx, event = {}) {
@@ -183,7 +189,7 @@ const Effects = (() => {
     tone(ctx, { freq: 160, to: 55, at: 0.16, length: 0.22, level: 0.6 });
     click(ctx, { at: 0.16, freq: 400, level: 0.5, length: 0.08, q: 1 });
     [0.26, 0.31, 0.35].forEach((at, i) => click(ctx, { at, freq: 1400 - i * 200, level: 0.25 - i * 0.06 }));
-    const up = 2 ** (((BALL_POINTS[event.ball] || 1) - 1) / 12);
+    const up = potPitch(event);
     tone(ctx, { type: "triangle", freq: 1318.5 * up, at: 0.42, length: 0.25, level: 0.16 });
     tone(ctx, { type: "triangle", freq: 1975.5 * up, at: 0.5, length: 0.45, level: 0.14 });
   }
@@ -264,7 +270,8 @@ const Effects = (() => {
     return loaded.get(url);
   }
 
-  async function playFile(ctx, url, fallback) {
+  // `rate` above 1 plays the file higher (and a little quicker), like a record sped up.
+  async function playFile(ctx, url, fallback, rate = 1) {
     const sound = await load(ctx, url);
     if (!sound) {
       fallback();
@@ -272,6 +279,7 @@ const Effects = (() => {
     }
     const source = ctx.createBufferSource();
     source.buffer = sound;
+    source.playbackRate.value = rate;
     const gain = ctx.createGain();
     gain.gain.value = VOLUME;
     source.connect(gain).connect(ctx.destination);
@@ -294,7 +302,7 @@ const Effects = (() => {
     if (!ctx) return;
     for (const e of wanted) {
       const builtIn = () => SOUNDS[e.type](ctx, e);
-      if (files[e.type]) playFile(ctx, files[e.type], builtIn);
+      if (files[e.type]) playFile(ctx, files[e.type], builtIn, e.type === "pot" ? potPitch(e) : 1);
       else builtIn();
     }
   }

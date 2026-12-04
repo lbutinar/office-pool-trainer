@@ -110,7 +110,8 @@ screen's own speaker.
 **Sounds of your own.** Put a sound file in the `sounds` folder inside `--data` and the screen plays it instead
 of its own sound, within a few seconds and without a restart. Name it after the moment: `pot`, `foul`,
 `replay`, `win` or `sound-on` (the switch turned on), as `.mp3`, `.ogg`, `.wav` or `.m4a`, for example
-`foul.mp3`. Delete the file to get the built-in sound back. Sound files never go in git: this repo is public,
+`foul.mp3`. In snooker a `pot` file plays a step higher for every point the ball is worth, so a black sounds
+brighter than a red. Delete the file to get the built-in sound back. Sound files never go in git: this repo is public,
 and a clip from the web usually comes with no right to publish it. On the table PC the folder is
 `C:\apps\office-pool-trainer\data\sounds` (see [docs/deployment.md](docs/deployment.md#sounds-of-your-own)).
 

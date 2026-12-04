@@ -86,7 +86,8 @@ The screen makes its own sounds, but plays a file instead when there is one in
 2. Within a few seconds the next foul plays it. No restart and no deploy are needed. The sound switch on the
    remote still has to be on.
 
-Delete or rename the file to get the built-in sound back. A file the browser can't play is skipped, and the
+In snooker, `pot` plays a semitone higher for every point the ball is worth (a black is half an octave above a
+red). Delete or rename the file to get the built-in sound back. A file the browser can't play is skipped, and the
 built-in sound plays instead. These files stay on this PC only: never commit them, because the repo is public.
 
 ## Phones on the office Wi-Fi

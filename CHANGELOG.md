@@ -8,7 +8,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   table lights up green, the picture fades in when a replay starts, and the winner's name grows in. A sound
   switch at the top of the remote adds the sounds: a pot clicks, drops and dings, a foul gets the sad trombone,
   a replay rewinds, and a win gets a brass fanfare. A sound file of your own in the `sounds` folder inside
-  `--data` (for example `foul.mp3`) plays instead of the built-in one; `--sounds` picks another folder. Sound is off until someone
+  `--data` (for example `foul.mp3`) plays instead of the built-in one, a `pot` file higher for snooker balls worth more; `--sounds` picks
+  another folder. Sound is off until someone
   turns it on, and the switch is saved, so it stays after a deploy. Run `install-app-task.ps1` again on the
   table PC so Edge may play sound without a click.
 - Deploys warn on their GitHub Actions page (*Table PC setup is out of date*) when the table PC's app task
