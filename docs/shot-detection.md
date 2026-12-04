@@ -20,7 +20,9 @@ it was replaced by this one.
    left third of the cloth 4 to 6 hue steps off the middle, and with 5 that third was taken for not cloth.
 3. **Balls** stand out from the cloth around them: every pixel is compared with the typical colour (the
    median) of a square `--ball-surround` wide (6 % of the picture's width, several balls wide) around it,
-   and those at least `--ball-contrast` (35, a CIELAB distance) from it are not cloth. So a part of the cloth
+   and those at least `--ball-contrast` (35, a CIELAB distance) from it are not cloth. Outside the table
+   counts as the cloth's average colour here, so the cloth along a cushion or a pocket, whose square is half
+   rail, does not stand out. So a part of the cloth
    that is brighter, darker or a different shade than the middle still counts as cloth, and a ball on it
    still stands out. Balls are the patches of such pixels as wide as a ball
    (`--ball-min` to `--ball-max`, 1.5 to 4.5 % of the cloth's width), round or oval and mostly filled.
@@ -36,9 +38,12 @@ it was replaced by this one.
    A still ball can be found a few pixels off from frame to frame, for example when a shadow beside it near a
    cushion counts as cloth in one frame and not in the next; at the table that made shots out of nothing
    (#38). Such a ball jumps back and forth between the same few spots, while a rolling ball leaves its spots
-   behind. So a ball has moved only if it is also `--shot-move` ball widths from every spot a ball was found
-   on in the `--shot-jitter` seconds (1 s) before the frame 0.3 s earlier. A ball that rolls straight back
-   over its own path, off a cushion, is not seen moving for a moment, far less than `--shot-still`.
+   behind. So a ball has moved only if it is also `--shot-move` ball widths from every spot a still ball was
+   found on in the `--shot-jitter` seconds (1 s) before the frame 0.3 s earlier. Only still balls' spots
+   count, so a ball rolling slowly along the line another ball has just rolled along (a follow shot) still
+   moves. After a start or a gap in the camera picture nothing counts as moving until there are 1.3 s of
+   frames. A ball that rolls straight back over its own path, off a cushion, is not seen moving for a moment,
+   far less than `--shot-still`.
 5. A **shot** starts when the first ball moves and ends when no ball has moved for `--shot-still` (1.5 s).
    Movement shorter than `--shot-shortest` (0.5 s, a nudge) or longer than `--shot-longest` (20 s,
    racking) is not a shot.

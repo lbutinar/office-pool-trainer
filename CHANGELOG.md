@@ -97,7 +97,7 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   5). `--straighten` also stretches balls near the cushions into ovals, which the ball finder took for not
   round, so they were found in some frames and not in others, a few pixels off each time. Balls may now look
   up to 2.2 times as wide as tall (`--ball-aspect`). A ball also counts as moving only once it has left every
-  spot a ball was found on in the second before (`--shot-jitter`, 1 s; 0 turns it off).
+  spot a still ball was found on in the second before (`--shot-jitter`, 1 s; 0 turns it off).
 - The cue ball's trail no longer turns orange partway through a replay (#44). Which ball is the cue ball was
   decided again on every picture, from only the part of the shot shown so far, and went to the whitest ball
   that had rolled: once a pale ball that looked whiter under the lamp was hit, it took the white trail. It is

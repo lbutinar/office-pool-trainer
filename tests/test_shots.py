@@ -127,11 +127,12 @@ def test_still_table_with_camera_noise_is_not_a_shot():
 
 
 def test_a_ball_that_rolls_and_stops_is_one_shot():
-    detector, found = run(still(1) + rolling(3) + stopped(3))
+    # 1.5 s still first: the detector needs --shot-gap + --shot-jitter (1.3 s) of pictures before it counts.
+    detector, found = run(still(1.5) + rolling(3) + stopped(3))
     assert len(found) == 1
     reported, shot = found[0]
-    assert shot.start == pytest.approx(1.0, abs=0.05)
-    assert shot.end == pytest.approx(4.0, abs=0.3)  # the ball crawls at the end
+    assert shot.start == pytest.approx(1.5, abs=0.05)
+    assert shot.end == pytest.approx(4.5, abs=0.3)  # the ball crawls at the end
     assert reported == pytest.approx(shot.end + 1.5, abs=0.05)
     assert detector.balls == 4
 
@@ -230,6 +231,22 @@ def test_a_jittering_ball_does_not_stretch_a_shot():
     _, found = run(frames)
     assert len(found) == 1
     assert found[0][1].duration == pytest.approx(2.0, abs=0.3)
+
+
+def test_a_ball_rolling_along_another_balls_path_still_counts_as_moving():
+    # A follow shot: the object ball rolls slowly (50 px/s, spots 1.7 px apart) from x 150 to 300 and stops;
+    # the cue ball rolls 1 s behind it along the same line, on to x 280. It passes over the object ball's
+    # spots of a second before, which are not a still ball's, so it keeps counting as moving (review of #45).
+    frames = []
+    for i in range(1, round(3.6 * FPS) + 1):
+        t = i / FPS
+        balls = [*STILL_BALLS, (150 + 50 * min(t, 3.0), 200, RED), (100 + 50 * t, 200, WHITE)]
+        frames.append(table(balls))
+    after = [table([*STILL_BALLS, (300, 200, RED), (280, 200, WHITE)]) for _ in seconds(3)]
+    before = [table([*STILL_BALLS, (150, 200, RED), (100, 200, WHITE)]) for _ in seconds(2)]
+    _, found = run(before + frames + after)
+    assert len(found) == 1
+    assert found[0][1].duration == pytest.approx(3.6, abs=0.3)
 
 
 def test_a_ball_rolling_straight_back_over_its_path_is_one_shot():

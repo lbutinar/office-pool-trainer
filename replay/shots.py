@@ -119,14 +119,20 @@ def whiteness(hsv: np.ndarray) -> float:
     return float(np.mean(pixels[:, 2] * (1 - pixels[:, 1])))
 
 
-def stands_out(small: Frame, s: ShotSettings) -> np.ndarray:
+def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
     """Pixels whose colour is at least `contrast` from the typical colour around them (the median of a square
-    `surround` wide, much bigger than a ball, so it is the cloth's colour there). 255 where it stands out."""
+    `surround` wide, much bigger than a ball, so it is the cloth's colour there). 255 where it stands out.
+
+    Outside the table (`inside` is 0) counts as the cloth's average colour: near a cushion or a pocket the
+    square is half rail or more, and its median would make the cloth along the edge stand out, joined to any
+    ball lying against the cushion."""
     lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
+    filled = lab.copy()
+    filled[inside == 0] = cv2.mean(lab, mask=inside)[:3]
     # The cloth changes colour only slowly across the table, so it is taken on a picture a quarter the size
     # (a median over a big square costs a lot more than the rest of finding the balls) and scaled back up.
     h, w = lab.shape[:2]
-    tiny = cv2.resize(lab, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
+    tiny = cv2.resize(filled, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
     size = max(3, round(s.surround * tiny.shape[1]) // 2 * 2 + 1)  # odd, as medianBlur needs
     around = cv2.resize(cv2.medianBlur(tiny, size), (w, h), interpolation=cv2.INTER_LINEAR)
     diff = cv2.absdiff(lab, around).astype(np.float32)
@@ -148,7 +154,7 @@ def find_balls(frame: Frame, s: ShotSettings) -> Balls:
     cv2.drawContours(inside, [table], -1, 255, -1)
     # Whatever lies on the table and stands out from the cloth around it. Closing fills in balls whose colour
     # is partly close to the cloth's (a blue ball on blue cloth).
-    holes = cv2.bitwise_and(inside, stands_out(small, s))
+    holes = cv2.bitwise_and(inside, stands_out(small, inside, s))
     kernel = np.ones((3, 3), np.uint8)
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     from_edge = cv2.distanceTransform(inside, cv2.DIST_L2, 3)
@@ -190,9 +196,10 @@ def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
     return moved
 
 
-def on_earlier_spots(now: Balls, earlier: list[Balls], move: float) -> set[int]:
-    """Indexes of the balls in `now` that are less than `move` ball widths from a ball in any of `earlier`."""
-    spots = [b.centres for b in earlier if len(b)]
+def on_earlier_spots(now: Balls, spots: list[np.ndarray], move: float) -> set[int]:
+    """Indexes of the balls in `now` that are less than `move` ball widths from any of `spots` (arrays of
+    points, shape (n, 2))."""
+    spots = [points for points in spots if len(points)]
     if not len(now) or not spots:
         return set()
     dist = np.linalg.norm(now.centres[:, None, :] - np.concatenate(spots)[None, :, :], axis=2)
@@ -204,20 +211,22 @@ class BallTracker:
 
     def __init__(self, settings: ShotSettings):
         self.settings = settings
-        self._recent: collections.deque[tuple[float, Balls]] = collections.deque()
+        # Each recent picture: its time, its balls and where the balls that did not move in it lay.
+        self._recent: collections.deque[tuple[float, Balls, np.ndarray]] = collections.deque()
 
     def reset(self) -> None:
         self._recent.clear()
 
     def measure(self, t: float, frame: Frame) -> tuple[Balls, int | None]:
-        """The balls in `frame` and how many of them moved; None until there is a picture `gap` old to
-        compare with (at the start, and after a gap in the frames).
+        """The balls in `frame` and how many of them moved; None until there are `gap` + `jitter` seconds
+        of pictures to compare with (at the start, and after a gap in the frames).
 
         A ball lying still can be found a few pixels off from frame to frame (a shadow beside it that counts
         as cloth in one frame and not in the next), which looks like a move. It jumps back and forth between
         the same few spots, though, while a rolling ball leaves its spots behind. So a ball counts as moving
-        only if it is also `move` ball widths from every spot a ball was found on in the `jitter` seconds
-        before `gap` ago."""
+        only if it is also `move` ball widths from every spot a still ball was found on in the `jitter`
+        seconds before `gap` ago. Only still balls' spots: a ball rolling slowly along the line another ball
+        rolled along a moment before would otherwise sit on one of its spots in every frame."""
         s = self.settings
         balls = find_balls(frame, s)
         recent = self._recent
@@ -226,14 +235,15 @@ class BallTracker:
         # Keep the newest picture that is at least `gap` + `jitter` old, and everything after it.
         while len(recent) > 1 and recent[1][0] <= t - s.gap - s.jitter:
             recent.popleft()
-        older = [b for tb, b in recent if tb <= t - s.gap]  # oldest first, the last one `gap` ago
+        older = [(b, still) for tb, b, still in recent if tb <= t - s.gap]  # oldest first, the last `gap` ago
         moved = None
-        if older:
+        if recent and recent[0][0] <= t - s.gap - s.jitter:
             moved = moved_balls(balls, recent[-1][1], s.move)  # since the last frame
-            moved |= moved_balls(balls, older[-1], s.move)  # since `gap` ago
+            moved |= moved_balls(balls, older[-1][0], s.move)  # since `gap` ago
             if s.jitter > 0:
-                moved -= on_earlier_spots(balls, older, s.move)
-        recent.append((t, balls))
+                moved -= on_earlier_spots(balls, [still for _, still in older], s.move)
+        still = np.delete(balls.centres, sorted(moved or ()), axis=0)
+        recent.append((t, balls, still))
         return balls, None if moved is None else len(moved)
 
 

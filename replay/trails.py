@@ -25,6 +25,7 @@ too. Which ball is the cue ball is decided once per replay, on the whole clip, s
 from __future__ import annotations
 
 import bisect
+import itertools
 import threading
 from dataclasses import dataclass, field, replace
 
@@ -56,6 +57,7 @@ class Track:
     points: list[tuple[float, float]] = field(default_factory=list)
     whites: list[float] = field(default_factory=list)
     white: float = 0.0  # sum of `whites`
+    number: int = 0  # never used again for another track of the same `Trails`
 
     @property
     def whiteness(self) -> float:
@@ -105,6 +107,10 @@ class Trails:
         self.keep = keep  # seconds of positions kept, None for all
         self._lock = threading.Lock()
         self._tracks: list[Track] = []
+        self._numbers = itertools.count(1)
+        # The numbers of the cue ball's tracks in the replay last shown, by its (start, whole). Read and set
+        # whole, without the lock `add` needs.
+        self._cue: tuple[tuple[float, float], set[int]] | None = None
         self.ball_width = 0.0  # in picture widths, from the last frame with balls
 
     def add(self, t: float, balls: Balls) -> None:
@@ -145,7 +151,7 @@ class Trails:
                 self._tracks[i].add(t, tuple(points[j]), float(balls.whiteness[j]))
             for j in range(len(points)):
                 if j not in taken_balls:
-                    track = Track()
+                    track = Track(number=next(self._numbers))
                     track.add(t, tuple(points[j]), float(balls.whiteness[j]))
                     self._tracks.append(track)
 
@@ -158,7 +164,12 @@ class Trails:
         paths, on_table = self._paths(start, end)
         if whole is None or whole <= end:
             return mark_cue_ball(paths, on_table)
-        cue = {p.track for p in mark_cue_ball(*self._paths(start, whole)) if p.cue}
+        cached = self._cue
+        if cached is not None and cached[0] == (start, whole):
+            cue = cached[1]
+        else:  # once per replay: the same for all its pictures
+            cue = {p.track for p in mark_cue_ball(*self._paths(start, whole)) if p.cue}
+            self._cue = ((start, whole), cue)
         others = [p for p in paths if p.track not in cue]
         return others + [replace(p, cue=True) for p in paths if p.track in cue]
 
@@ -172,7 +183,7 @@ class Trails:
                 first, after = bisect.bisect_left(track.times, start), bisect.bisect_right(track.times, end)
                 if after - first >= 2:
                     times = track.times[first:after]
-                    parts.append((np.array(track.points[first:after]), times, track.whiteness, id(track)))
+                    parts.append((np.array(track.points[first:after]), times, track.whiteness, track.number))
         paths = []
         for points, times, white, track in parts:
             away = np.linalg.norm(points - points[0], axis=1) >= MOVED * width
