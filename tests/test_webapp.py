@@ -1,4 +1,5 @@
 import asyncio
+import threading
 
 import numpy as np
 import pytest
@@ -73,6 +74,26 @@ def test_mjpeg_sends_each_new_frame_once():
         return [await anext(stream), await anext(stream)]
 
     assert asyncio.run(first_two()) == [mjpeg_part(a), mjpeg_part(b)]
+
+
+def test_mjpeg_finishes_each_new_frame_on_a_worker_thread():
+    a, b = b"jpeg-a", b"jpeg-b"
+    items = iter([a, a, b])
+    threads = []
+
+    def finish(item: bytes) -> bytes:
+        threads.append(threading.get_ident())
+        return item.upper()
+
+    async def no_wait(_: float) -> None:
+        pass
+
+    async def first_two():
+        stream = mjpeg(lambda: next(items, b), 0.01, sleep=no_wait, finish=finish)
+        return [await anext(stream), await anext(stream)]
+
+    assert asyncio.run(first_two()) == [mjpeg_part(b"JPEG-A"), mjpeg_part(b"JPEG-B")]
+    assert len(threads) == 2 and threading.get_ident() not in threads
 
 
 def test_mjpeg_part_format():

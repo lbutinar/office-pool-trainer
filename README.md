@@ -77,7 +77,8 @@ python replay/web.py --camera 0
 Then open http://localhost:8000/screen (on the table PC, Edge opens it full screen by itself, see
 [docs/deployment.md](docs/deployment.md)). The screen shows the table live. When you take a shot, the app
 sees the balls move and then stop, and plays the shot back once at normal speed, from a second before the
-hit until the balls stopped, using the whole picture. Then it goes back to live by itself. Press `d` for the
+hit until the balls stopped, using the whole picture. Each ball that rolls leaves a trail as it goes: white for
+the cue ball, orange for the others. Then it goes back to live by itself. Press `d` for the
 stage 1 view instead: the whole table 10 seconds late (`--delay`), with a small live picture in the corner so
 you can line up the next shot.
 
@@ -126,6 +127,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--camera` | Table camera: device index (`0`), stream URL, video file or `test` |
 | `--stroke` | Second camera for the stroke, shown on the right, for example a phone running an IP camera app (`http://<phone>:8080/video`) |
 | `--delay` | Seconds of delay for the fixed delay view, key `d` (default 10) |
+| `--no-trails` | No ball trails on the shot replays |
 | `--shot-move`, `--shot-still`, `--cloth-hue`, `--ball-edge`, ... | How balls are found, when they count as moving and when a shot is over, see [docs/shot-detection.md](docs/shot-detection.md) |
 | `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
 | `--straighten [strength]` | Take the fisheye curve out of the table image, so the cushions are straight (see [docs/camera.md](docs/camera.md)) |

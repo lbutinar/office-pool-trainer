@@ -4,7 +4,7 @@ The page (`static/screen.html`) asks `/api/status` several times a second and de
 come from `/stream/<feed>/<view>`: an MJPEG stream, which a browser shows in a plain `<img>` and keeps
 updating. The buffers already hold JPEG frames, so they are sent as they are. The views are `live`, `replay`
 (the fixed delay of stage 1) and `shot` (the shot being replayed, see `shot_replay.py`, in step on every
-camera).
+camera, with the balls' trails drawn on the table camera's).
 
 The phone remote is `/` (`static/remote.html`). It sends commands to `/api/command` and waits for changes on
 `/api/table?after=<version>`, which answers as soon as the state's version moves on (or after a while with
@@ -98,19 +98,30 @@ def mjpeg_part(jpeg: bytes) -> bytes:
     return head.encode() + jpeg + b"\r\n"
 
 
+def finished_jpeg(item: Item, finish: Callable[[Item], Item], jpeg_quality: int) -> bytes:
+    return as_jpeg(finish(item), jpeg_quality)
+
+
 async def mjpeg(
     next_item: Callable[[], Item | None],
     interval: float,
     jpeg_quality: int = 85,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    finish: Callable[[Item], Item] | None = None,
 ) -> AsyncIterator[bytes]:
-    """Endless MJPEG stream: every `interval` seconds, send the current frame if it is a new one."""
+    """Endless MJPEG stream: every `interval` seconds, send the current frame if it is a new one.
+
+    `finish` changes each frame before it is sent (the trails on a shot replay). It decodes and encodes a
+    picture, so it runs on a worker thread, where it does not hold up the other streams."""
     last: Item | None = None
     while True:
         item = next_item()
         if item is not None and item is not last:
             last = item
-            yield mjpeg_part(as_jpeg(item, jpeg_quality))
+            if finish is None:
+                yield mjpeg_part(as_jpeg(item, jpeg_quality))
+            else:
+                yield mjpeg_part(await asyncio.to_thread(finished_jpeg, item, finish, jpeg_quality))
         await sleep(interval)
 
 
@@ -255,7 +266,11 @@ def create_app(
             now = clock()
             return pick_item(feed, view, now, shots.frame_time(now))
 
-        frames = mjpeg(next_item, interval, jpeg_quality)
+        def with_trails(item: Item) -> Item:
+            return shots.with_trails(item, clock())
+
+        finish = with_trails if feed is table and view == "shot" else None
+        frames = mjpeg(next_item, interval, jpeg_quality, finish=finish)
         return StreamingResponse(
             frames, media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}", headers=NO_CACHE
         )

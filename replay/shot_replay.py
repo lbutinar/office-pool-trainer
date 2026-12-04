@@ -4,7 +4,8 @@ The table feed calls `on_frame` for every frame (on its reader thread). When the
 a shot, its clip starts playing at once, at normal speed: from `before` seconds before the first ball moved
 to `after` seconds after the last one stopped, at most `longest` seconds (the start with the hit is kept,
 the end is cut off). The web app asks `frame_time` which moment of the buffered camera pictures to show, so
-the table and stroke pictures stay in step, and `status` tells the screen what is playing.
+the table and stroke pictures stay in step, and `status` tells the screen what is playing. `with_trails` draws
+the balls' trails on the table pictures of the replay (see trails.py).
 """
 
 from __future__ import annotations
@@ -15,8 +16,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from frames import Frame
+from frames import Frame, decode
 from shots import Shot, ShotDetector
+from trails import Trails
 
 log = logging.getLogger(__name__)
 
@@ -73,11 +75,13 @@ class ShotReplay:
         clip: ClipSettings | None = None,
         clock: Callable[[], float] = time.monotonic,
         history: float | None = None,
+        trails: bool = True,
     ):
         self.detector = detector or ShotDetector()
         self.clip_settings = clip or ClipSettings()
         self._clock = clock
         self._history = history  # seconds of pictures the feeds keep, None for no limit
+        self.trails = Trails(keep=history or 30.0) if trails else None
         self._lock = threading.Lock()
         self._shots = 0
         self._last: Clip | None = None
@@ -92,6 +96,8 @@ class ShotReplay:
     def on_frame(self, t: float, frame: Frame) -> None:
         """Called by the table feed with every frame and its time."""
         shot = self.detector.update(t, frame)
+        if self.trails is not None:
+            self.trails.add(t, self.detector.found)
         if shot is not None:
             self.add(shot, t)
 
@@ -134,6 +140,16 @@ class ShotReplay:
         Skip). After a clip has played, its last moment is held until the screen goes back to live."""
         playback = self._playback
         return None if playback is None else playback.clip.start + playback.position(now)
+
+    def with_trails(self, item: Frame | bytes, now: float) -> Frame | bytes:
+        """A table picture of the replay shown `now` (as the feed keeps it), with the trails of the balls that
+        rolled since the clip started drawn over it. Unchanged without a replay, or before a ball rolls."""
+        playback = self._playback
+        if playback is None or self.trails is None:
+            return item
+        start = playback.clip.start
+        paths = self.trails.paths(start, start + playback.position(now))
+        return self.trails.draw(decode(item), paths) if paths else item
 
     def status(self, now: float) -> dict:
         """What the screen needs: the shots so far, the replay playing, and for tuning the balls found and

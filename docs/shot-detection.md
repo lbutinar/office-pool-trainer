@@ -32,7 +32,22 @@ it was replaced by this one.
    first ball moved to `--replay-after` (0.5 s) after the last one stopped, at most `--replay-longest` (6 s:
    a longer shot is replayed from the hit and cut off after 6 s). The stroke camera plays the same seconds beside it. Then the screen goes back to live.
 
-So a replay starts about 1.5 s after the last ball stops. Every camera keeps the last `--history` seconds
+So a replay starts about 1.5 s after the last ball stops.
+
+## Ball trails
+While a shot replays, each ball that rolled draws its path behind it, from the start of the clip to the
+moment shown: white for the cue ball, orange for the others (`replay/trails.py`). The balls found on every
+frame are linked into one track per ball: each goes with the nearest track that could have rolled there since
+it was last seen. A ball hidden for up to half a second (under an arm, two balls touching) carries on with its
+track. One hidden for longer starts a new track. A ball gets a trail once it has rolled a ball's width, so
+balls that stay put and the jitter of finding them get none. The cue ball is the whitest ball that rolled (bright
+and without colour, measured on every frame). A second track about as white that never was on the table at the
+same time as the first is the cue ball too, lost for a moment.
+
+The trails are drawn on the table camera's picture only, which costs about 20 ms per 1080p frame while a replay
+plays (it runs beside the web server, not in its way). `--no-trails` turns them off. A ball that is never found
+(a yellow ball on yellow-green cloth, one under a lamp's glare) gets no trail; a striped ball may count as the
+cue ball if the white one was not found. Every camera keeps the last `--history` seconds
 (20 s) in memory for this, about 200 MB per camera at 1080p. Finding the balls costs about 6 ms per frame.
 
 On the screen, `r` plays the last shot again and `space` skips a replay; the controls bar has the same

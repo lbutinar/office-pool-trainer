@@ -3,6 +3,8 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 
 ## [Unreleased]
 ### Added
+- Ball trails on shot replays: each ball that rolls draws its path behind it as the replay plays, white for
+  the cue ball and orange for the others. Balls that stay put get none. `--no-trails` turns them off.
 - Deploys warn on their GitHub Actions page (*Table PC setup is out of date*) when the table PC's app task
   was set up by an older `install-app-task.ps1` and needs it run again. A deploy only restarts the task, so
   after the phone remote arrived, the table PC kept listening on itself only until the script was run again.
