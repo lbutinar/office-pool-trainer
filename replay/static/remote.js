@@ -259,15 +259,6 @@ function renderSetup(box) {
 
 // --- the score (decision record 0002 point 5, turns 0003 point 6)
 
-const SNOOKER_BALLS = [
-  ["red", 1],
-  ["yellow", 2],
-  ["green", 3],
-  ["brown", 4],
-  ["blue", 5],
-  ["pink", 6],
-  ["black", 7],
-];
 const FOUL_KINDS = [
   ["cue_ball", "Cue ball in"],
   ["no_rail", "No rail"],
@@ -313,8 +304,9 @@ function scoreButtons(game) {
     column.append(el("h2", { textContent: p.name }));
     if (snooker) {
       const balls = el("div", { className: "balls" });
-      for (const [ball, points] of SNOOKER_BALLS) {
+      for (const { ball, points, colour } of view.snooker_balls) {
         const b = button(String(points), () => send("pot", { player: p.id, ball }), { cls: `ball ${ball}` });
+        b.style.setProperty("--ball", colour);
         b.setAttribute("aria-label", `${p.name} potted the ${ball}`);
         balls.append(b);
       }

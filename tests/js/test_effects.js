@@ -10,6 +10,10 @@ const effects = typeof require === "function" ? require("../../replay/static/eff
 
 const ANA = 1;
 const BOR = 2;
+const SNOOKER_BALLS = [
+  { ball: "red", points: 1, colour: "#c0262d" },
+  { ball: "black", points: 7, colour: "#111111" },
+];
 
 function game({ id = 7, scores = [0, 0], turn = ANA, tap = null } = {}) {
   return {
@@ -43,6 +47,7 @@ function status({ started = "run-1", replay = null, playing = null, last = null,
       last,
       game_over: gameOver,
       sound,
+      snooker_balls: SNOOKER_BALLS,
     },
   };
 }
@@ -91,13 +96,13 @@ check(
   ["pot", "score"],
 );
 check(
-  "a snooker black pot names the ball",
+  "a snooker black pot names the ball, with its points and colour from the status",
   effects.changes(
     status({ playing: game({ scores: [3, 0] }) }),
     status({ playing: game({ scores: [10, 0], tap: tap(2, "pot", ANA, "black") }) }),
   ),
   [
-    { type: "pot", side: 0, ball: "black" },
+    { type: "pot", side: 0, ball: "black", points: 7, colour: "#111111" },
     { type: "score", side: 0, from: 3, to: 10 },
   ],
 );

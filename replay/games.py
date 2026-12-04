@@ -47,7 +47,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Protocol
 
-from score import FOUL_KINDS, SNOOKER_BALLS, SNOOKER_PENALTIES, Score, score
+from score import FOUL_KINDS, SNOOKER_BALLS, SNOOKER_COLOURS, SNOOKER_PENALTIES, Score, score
 from shots import Shot
 from store import KINDS, Game, Store, Tap
 
@@ -391,6 +391,11 @@ class Table:
                 "settings": self._settings,
                 "state": s.name,
                 "kinds": list(KINDS),
+                # The snooker balls in order, with points and colour: the remote's buttons, the screen's pots.
+                "snooker_balls": [
+                    {"ball": ball, "points": points, "colour": SNOOKER_COLOURS[ball]}
+                    for ball, points in SNOOKER_BALLS.items()
+                ],
                 "players": [{"id": p.id, "name": p.name} for p in players],
                 "setup": None,
                 "game": None,

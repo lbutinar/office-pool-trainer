@@ -17,7 +17,8 @@ const Effects = (() => {
   // --- what changed between two statuses
 
   // The events between two statuses of the same server run, in the order to show them. `side` is 0 or 1: the
-  // player's place in the game, the same as their box on the strip.
+  // player's place in the game, the same as their box on the strip. A snooker pot also has the ball's points
+  // and colour, from the status's `snooker_balls`.
   function changes(prev, next) {
     if (!prev || !next || prev.started !== next.started) return [];
     const out = [];
@@ -35,7 +36,10 @@ const Effects = (() => {
       const tap = ng.score.last_tap;
       // Tap ids only go up, so an older last tap means one was taken back (Undo): nothing to celebrate.
       if (tap && tap.action !== "swap" && (!oldTap || tap.id > oldTap.id)) {
-        out.push({ type: tap.action, side: side(tap.player), ball: tap.ball });
+        const event = { type: tap.action, side: side(tap.player), ball: tap.ball };
+        const ball = tap.ball && (nt.snooker_balls || []).find((b) => b.ball === tap.ball);
+        if (ball) Object.assign(event, { points: ball.points, colour: ball.colour });
+        out.push(event);
       }
       ng.score.players.forEach((p, i) => {
         const from = pg.score.players[i].score;
@@ -177,12 +181,10 @@ const Effects = (() => {
     }
   }
 
-  const BALL_POINTS = { red: 1, yellow: 2, green: 3, brown: 4, blue: 5, pink: 6, black: 7 };
-
   // How much higher a pot sounds for a snooker ball: a semitone for every point over a red's one (a black is
   // half an octave up). 1 for a pool ball.
   function potPitch(event) {
-    return 2 ** (((BALL_POINTS[event.ball] || 1) - 1) / 12);
+    return 2 ** (((event.points || 1) - 1) / 12);
   }
 
   // A ball potted: the click of the cue ball on it, the knock as it drops into the pocket and a little rattle,
@@ -368,22 +370,12 @@ const Effects = (() => {
     requestAnimationFrame(step);
   }
 
-  const BALLS = {
-    red: "#c0262d",
-    yellow: "#e9c822",
-    green: "#1f7a3a",
-    brown: "#7a4a24",
-    blue: "#2457c5",
-    pink: "#e98bb0",
-    black: "#111",
-  };
-
   // A potted ball dropping out of sight past the player's score: in its colour in snooker.
-  function dropBall(box, ball) {
+  function dropBall(box, colour) {
     if (!box || reducedMotion()) return;
     const drop = document.createElement("span");
     drop.className = "drop";
-    if (ball && BALLS[ball]) drop.style.setProperty("--ball", BALLS[ball]);
+    if (colour) drop.style.setProperty("--ball", colour);
     box.append(drop);
     drop.addEventListener("animationend", () => drop.remove(), { once: true });
   }

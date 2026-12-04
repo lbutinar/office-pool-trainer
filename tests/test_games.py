@@ -7,6 +7,7 @@ from datetime import datetime
 
 import pytest
 from games import GAME_OVER_SECONDS, Table, start_of_day
+from score import SNOOKER_BALLS
 from shots import Shot
 from store import DB_NAME, Store
 
@@ -479,6 +480,12 @@ def test_a_foul_gets_its_kind_with_a_second_tap(table):
     assert not send(table, "foul_detail", tap=pot, kind="other")["ok"]
     ok(send(table, "undo", tap=tap))
     assert not send(table, "foul_detail", tap=tap, kind="other")["ok"]
+
+
+def test_the_view_sends_the_snooker_balls_with_points_and_colour(table):
+    balls = table.view()["snooker_balls"]
+    assert [b["ball"] for b in balls] == list(SNOOKER_BALLS)  # in order: the remote's buttons
+    assert all(b["points"] == SNOOKER_BALLS[b["ball"]] and b["colour"].startswith("#") for b in balls)
 
 
 def test_snooker_scores_points_by_ball_and_penalty(table):

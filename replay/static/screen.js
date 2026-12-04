@@ -282,7 +282,7 @@ function showEffects(events, status) {
     const box = boxes[e.side];
     switch (e.type) {
       case "replay": Effects.restart(panels.main, "fade"); break;
-      case "pot": Effects.dropBall(box, e.ball); break;
+      case "pot": Effects.dropBall(box, e.colour); break;
       case "foul": Effects.restart(box, "foul"); break;
       case "score": Effects.countUp(box && box.querySelector(".score"), e.from, e.to); break;
       case "turn": Effects.restart(box, "turn-in"); break;
