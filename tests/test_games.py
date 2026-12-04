@@ -283,6 +283,26 @@ def test_replay_and_skip_work_in_any_state_without_a_version(table, shots):
     assert table.version == v  # replays don't change the game
 
 
+def test_sound_is_off_until_switched_on_and_stays_after_a_restart(table, store, shots, clock):
+    assert table.view()["sound"] is False
+    v = table.version
+    ok(send(table, "sound", version=0, on=True))  # any state, no version needed
+    assert table.view()["sound"] is True and table.version == v + 1
+    ok(send(table, "sound", on=True))  # already on: nothing changes
+    assert table.version == v + 1
+    start(table, "Ana", "Bor")
+    ok(send(table, "sound", version=0, on=False))
+    ok(send(table, "sound", on=True))
+    assert Table(store, shots, clock=clock).view()["sound"] is True
+
+
+@pytest.mark.parametrize("on", [None, "yes", 1])
+def test_sound_needs_on_or_off(table, on):
+    args = {} if on is None else {"on": on}
+    assert send(table, "sound", **args) == {"ok": False, "error": "Sound on or off?"}
+    assert table.view()["sound"] is False
+
+
 @pytest.mark.parametrize(
     "command",
     [

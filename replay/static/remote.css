@@ -29,7 +29,8 @@ body {
   gap: 14px;
 }
 
-header { display: grid; gap: 2px; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; }
+header > div { display: grid; gap: 2px; min-width: 0; }
 header .over {
   margin: 0;
   font-size: 12px;
@@ -164,6 +165,21 @@ button.foul { color: var(--danger); }
   color: var(--muted);
 }
 .last button { width: auto; min-height: 44px; justify-content: center; border: 1px solid var(--line); }
+
+/* The sound switch: small, top right, and only lit up while the table screen makes sounds. */
+#sound {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+#sound[aria-pressed="true"] { border-color: var(--live); color: var(--live); }
+#sound[hidden] { display: none; }
 
 #note { margin: 0; min-height: 1.3em; color: var(--replay); font-size: 14px; }
 #offline {

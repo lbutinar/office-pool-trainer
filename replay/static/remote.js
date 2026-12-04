@@ -393,8 +393,21 @@ function renderPlaying(box) {
   box.append(button("End game", () => ((local = "end"), render()), { cls: "end" }));
 }
 
+// Sound effects on the table screen: off unless someone turns them on, since it is an open-plan office.
+function renderSound() {
+  const sound = $("#sound");
+  sound.hidden = false;
+  sound.disabled = busy;
+  sound.textContent = view.sound ? "🔊 Sound on" : "🔇 Sound off";
+  sound.setAttribute("aria-pressed", String(view.sound));
+  sound.setAttribute("aria-label", "Sound effects on the table screen");
+}
+
+$("#sound").addEventListener("click", () => send("sound", { on: !view.sound }));
+
 function render() {
   if (!view) return;
+  renderSound();
   const box = $("#buttons");
   const focused = document.activeElement;
   const typing = focused && focused.tagName === "INPUT" ? focused.value : null;

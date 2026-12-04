@@ -33,7 +33,9 @@ The folder is the `-AppDir` argument of both scripts, so it can be changed.
    This registers two tasks: `OfficePoolTrainer` runs the app (`replay\web.py`, no console window, listening
    on the office network for the phone remote, with its database in `data\`), and
    `OfficePoolTrainerScreen` opens Microsoft Edge in kiosk mode (full screen, no address bar) on the screen
-   page. Edge first shows *Starting the pool trainer…* and opens the screen as soon as the app answers.
+   page. Edge first shows *Starting the pool trainer…* and opens the screen as soon as the app answers. Edge
+   is allowed to play sound without a click first, for the screen's sound effects (off until someone turns
+   them on with the switch on the remote).
    Add `-Stroke <phone stream URL>` for the stroke camera and `-ExtraArgs '--rotate 180'` for any other
    option. Run the script again to change them. The phone's address stays in the task on this PC; never put
    it in the repo. To start now instead of at the next logon, run the command the script prints.

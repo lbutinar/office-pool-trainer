@@ -29,6 +29,10 @@ second tap name the tap they act on, so they never touch a newer tap the player 
 twice does nothing the second time; they are not checked against the version either, because every detected
 shot moves the version on. *Swap turn* is checked against it: it acts on whose turn the phone showed.
 *Replay last shot* and *Skip* work in every state and are not checked against the version.
+
+*Sound* (`{"on": true}` or `false`) also works in every state: it switches the table screen's sound effects
+on or off for every screen (0003 point 8). It is off until someone turns it on, and is saved, so it stays
+as it is after a restart. It names the value it wants rather than flipping it, so it needs no version either.
 """
 
 from __future__ import annotations
@@ -50,7 +54,7 @@ log = logging.getLogger(__name__)
 GAME_OVER_SECONDS = 20.0
 VERSIONED = frozenset({"new_game", "kind", "pick", "breaker", "start", "cancel", "end", "rematch", "swap"})
 SCORING = frozenset({"pot", "foul", "foul_detail", "undo", "swap"})
-ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip"}
+ACTIONS = VERSIONED | SCORING | {"add_player", "replay", "skip", "sound"}
 REFUSED_IN = {"idle": "No game is on.", "setup": "A game is being set up.", "playing": "A game is on."}
 
 
@@ -175,6 +179,15 @@ class Table:
             if self._shots is not None:
                 self._shots.skip()
             return False
+        if action == "sound":
+            on = c.get("on")
+            if type(on) is not bool:
+                raise Refused("Sound on or off?")
+            if on == self._sound():
+                return False
+            self._store.set_setting("sound", "on" if on else "off")
+            log.info("sound %s", "on" if on else "off")
+            return True
 
         if action in ("new_game", "rematch"):
             self._need("idle")
@@ -317,6 +330,9 @@ class Table:
                 self._store.add_shot(game.id, max(start, game.started_at), end)
             self._version += 1
 
+    def _sound(self) -> bool:
+        return self._store.setting("sound", "off") == "on"
+
     def _need(self, state: str) -> None:
         now = self._state.name
         if now != state:
@@ -363,6 +379,7 @@ class Table:
                 "game": None,
                 "last": None,
                 "game_over": False,
+                "sound": self._sound(),
             }
             if s.setup is not None:
                 setup = s.setup

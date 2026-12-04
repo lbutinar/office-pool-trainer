@@ -123,7 +123,8 @@ def test_pages_are_served_without_caching(feeds):
         remote = client.get("/")  # what the QR code opens on a phone
         assert remote.status_code == 200 and "remote.js" in remote.text
         assert remote.headers["cache-control"] == "no-cache"
-        for name in ("screen.js", "remote.js", "remote.css"):
+        assert "effects.js" in page.text
+        for name in ("screen.js", "effects.js", "remote.js", "remote.css"):
             assert client.get(f"/static/{name}").status_code == 200
 
 
