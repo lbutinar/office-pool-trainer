@@ -105,6 +105,12 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   plays to its end; the newer shot is not replayed by itself, since it is nearly always a ball still settling
   or a false shot, but it is the last shot, so *Replay last shot* plays it. The log says which shots were not
   replayed.
+- Ball trails keep up with fast balls on the replay (#40). A ball rolling fast is blurred into a streak, which
+  was not found as a ball: its trail stopped where the ball was last seen and caught up only where it slowed
+  down, and a ball hit hard started its trail late, away from where it lay. Streaks as wide as a ball and up
+  to 6 ball widths long are now found too, for the trails only (shots are found from round balls as before),
+  and carry on the trail of the ball they come from, from where it lay. A streak's colour, partly the
+  cloth's, doesn't count towards which ball is the cue ball.
 - Balls against a cushion are found, and the cushions no longer make shots out of nothing (#48). The table
   found from the cloth's colour took in the cushions' faces, and they and the dark line under their noses
   stood out from the cloth: a ball against a cushion joined them into a long strip that was thrown out, and

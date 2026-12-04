@@ -9,7 +9,9 @@ shadow are not balls, so they never start or extend a shot. On every frame:
    colour for the whole table: the lamp lights the cloth unevenly, and the camera's exposure changes),
    ball-sized for this table, round or oval, and not on the cushions: on the locked table only the playing
    surface inside the cushions' noses counts, so a cushion's face and the dark line under its nose can't join
-   a ball lying against it. An arm or a cue reaching in is too big or too thin.
+   a ball lying against it. An arm or a cue reaching in is too big or too thin. A ball rolling fast is
+   blurred into a streak along its way, too long or too thin for a ball: such streaks are found apart from
+   the balls, for the trails only (see trails.py), and do not count for shots.
 3. Match every ball with the nearest ball a frame ago and `gap` seconds ago (only when each is the other's
    nearest, so a ball that reappears from under a hand is not taken for a moving one). A ball has moved if
    it is `move` ball widths or more from its match, and from every spot a ball was found on in the `jitter`
@@ -36,6 +38,11 @@ MAX_FRAME_GAP = 1.0  # seconds without frames (a camera reconnecting) that start
 MAX_JUMP = (
     2.0  # ball widths: a ball further than this from where it was is not the same ball (3 m/s at 30 fps)
 )
+# A ball rolling fast, blurred along its way (#40). The faster it rolls the longer and thinner its streak:
+# what stands out of it gets thinner as each spot sees the ball for less of the camera's exposure.
+STREAK_ACROSS = (0.5, 1.15)  # how wide a streak is across, in ball widths: not a cue, not an arm
+STREAK_LONGEST = 6.0  # ball widths: the longest streak (a ball rolls about this far in 1/30 s of a break)
+STREAK_FILL = 0.75  # the least share of its box, turned along it, that a streak fills
 
 
 @dataclass(frozen=True)
@@ -82,12 +89,16 @@ class Shot:
 @dataclass(frozen=True)
 class Balls:
     """The balls found in one picture: their centres (pixels in the small picture), their usual width, how
-    white each one is (for the cue ball's trail, see trails.py) and the small picture's width."""
+    white each one is (for the cue ball's trail, see trails.py) and the small picture's width. Also the
+    streaks of balls rolling too fast to look round, for the trails: their middles and which way each runs
+    (a unit vector, either way along it). They are not in `centres` or `len`, so they never make a shot."""
 
     centres: np.ndarray  # shape (n, 2)
     width: float  # median ball width in pixels, 0 when no ball was found
     whiteness: np.ndarray = field(default_factory=lambda: np.zeros(0))  # shape (n,), 0 to 1
     picture_width: int = 0
+    streaks: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
+    directions: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))  # shape (m, 2)
 
     def __len__(self) -> int:
         return len(self.centres)
@@ -134,10 +145,31 @@ def stands_out(small: Frame, inside: np.ndarray, s: ShotSettings) -> np.ndarray:
     return (squared >= s.contrast**2).astype(np.uint8) * 255
 
 
-def find_balls(frame: Frame, s: ShotSettings, table: TableArea | None = None) -> Balls:
+def streak(pixels: np.ndarray, area: int, width: float) -> np.ndarray | None:
+    """Which way a blob runs (a unit vector), if it is a ball's streak, else None. `pixels` (shape (k, 2), x
+    and y) are the blob's, `area` how many there are and `width` a ball's width in this picture."""
+    points = pixels.astype(np.float64)
+    points -= points.mean(axis=0)
+    _, axes = np.linalg.eigh(points.T @ points)
+    along, across = axes[:, 1], axes[:, 0]  # eigh sorts them shortest way first
+    length = float(np.ptp(points @ along)) + 1
+    breadth = float(np.ptp(points @ across)) + 1
+    if (
+        STREAK_ACROSS[0] * width <= breadth <= STREAK_ACROSS[1] * width
+        and length <= STREAK_LONGEST * width
+        and area >= STREAK_FILL * length * breadth
+    ):
+        return along
+    return None
+
+
+def find_balls(
+    frame: Frame, s: ShotSettings, table: TableArea | None = None, ball_width: float = 0.0
+) -> Balls:
     """The balls on the cloth in one camera picture. `table` is the table locked in place (table_area.py);
     without it, or when it was learnt on a picture of another size, the table is the largest patch of cloth
-    in this picture."""
+    in this picture. Streaks are measured against the balls found in it, or against `ball_width` (pixels in
+    the small picture) when it has none."""
     small = shrink(frame, s.width)
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
     if table is None or not table.fits(small):
@@ -155,23 +187,40 @@ def find_balls(frame: Frame, s: ShotSettings, table: TableArea | None = None) ->
     holes = cv2.morphologyEx(cv2.morphologyEx(holes, cv2.MORPH_CLOSE, kernel), cv2.MORPH_OPEN, kernel)
     count, labels, stats, centroids = cv2.connectedComponentsWithStats(holes)
     smallest, largest = s.ball_min * cloth_width, s.ball_max * cloth_width
-    centres, widths, white = [], [], []
+    centres, widths, white, others = [], [], [], []
     for i in range(1, count):
         bx, by, bw, bh, area = stats[i]
+        if from_edge[round(centroids[i][1]), round(centroids[i][0])] < margin:
+            continue
         width = float(np.sqrt(4 * area / np.pi))  # of a circle with the same area
         if (
             smallest <= width <= largest
             and max(bw, bh) <= s.aspect * min(bw, bh)
             and area >= s.roundness * bw * bh
-            and from_edge[round(centroids[i][1]), round(centroids[i][0])] >= margin
         ):
             centres.append(centroids[i])
             widths.append(width)
             box = (slice(by, by + bh), slice(bx, bx + bw))
             white.append(whiteness(hsv[box][labels[box] == i]))
-    if not centres:
-        return Balls(NO_BALLS.centres, 0.0, picture_width=hsv.shape[1])
-    return Balls(np.array(centres), float(np.median(widths)), np.array(white), hsv.shape[1])
+        elif max(bw, bh) <= STREAK_LONGEST * largest:
+            others.append(i)  # maybe a ball's streak
+    usual = float(np.median(widths)) if widths else 0.0
+    streaks, directions = [], []
+    for i in others if usual or ball_width else ():
+        bx, by, bw, bh, area = stats[i]
+        ys, xs = np.nonzero(labels[by : by + bh, bx : bx + bw] == i)
+        direction = streak(np.column_stack((xs, ys)), area, usual or ball_width)
+        if direction is not None:
+            streaks.append(centroids[i])
+            directions.append(direction)
+    return Balls(
+        np.array(centres).reshape(-1, 2),
+        usual,
+        np.array(white),
+        hsv.shape[1],
+        np.array(streaks).reshape(-1, 2),
+        np.array(directions).reshape(-1, 2),
+    )
 
 
 def moved_balls(now: Balls, before: Balls, move: float) -> set[int]:
@@ -209,6 +258,7 @@ class BallTracker:
         self.table = table or TableLock(settings)
         # Each recent picture: its time, its balls and where the balls that did not move in it lay.
         self._recent: collections.deque[tuple[float, Balls, np.ndarray]] = collections.deque()
+        self._ball_width = 0.0  # in the last picture with balls, for the streaks in one without
 
     def reset(self) -> None:
         """Forget the recent pictures (the table stays locked)."""
@@ -229,7 +279,9 @@ class BallTracker:
         if recent and t - recent[-1][0] > MAX_FRAME_GAP:
             self.reset()  # the camera was away: older pictures don't compare
         small = shrink(frame, s.width)
-        balls = find_balls(small, s, self.table.update(t, small))
+        balls = find_balls(small, s, self.table.update(t, small), self._ball_width)
+        if balls.width:
+            self._ball_width = balls.width
         # Keep the newest picture that is at least `gap` + `jitter` old, and everything after it.
         while len(recent) > 1 and recent[1][0] <= t - s.gap - s.jitter:
             recent.popleft()
