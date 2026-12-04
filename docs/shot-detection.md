@@ -39,16 +39,17 @@ On the screen, `r` plays the last shot again and `space` skips a replay; the con
 buttons, and so does the phone remote.
 
 ## Ball trails
-While a shot replays, each ball that rolled draws its path behind it, from the start of the clip to the
-moment shown: white for the cue ball, orange for the others (`replay/trails.py`). The balls found on every
-frame are linked into one track per ball. Each track expects its ball where it would be if it had kept rolling
-the way it was, and takes a ball found near there: within 2 ball widths, plus as far as it would have rolled
-while it was out of sight, since it may have bounced off a cushion. When several balls are near several tracks,
-the closest pairs go first, and a ball of a different colour counts as further away. So at a collision the
-cue ball keeps its own track even when it stops where the object ball was. A ball hidden for up to half a
-second (under an arm, two balls touching) carries on with its track. One hidden for longer starts a new track.
-A ball gets a trail once it has rolled a ball's width, so balls that stay put and the jitter of finding them
-get none.
+While a shot replays, each ball that rolled draws its path behind it, from the start of the clip to the moment
+shown: white for the cue ball, orange for the others (`replay/trails.py`). The balls found on every frame are
+linked into one track per ball. Each track expects its ball where it would be if it had kept rolling the way
+it was, and takes a ball found near there: within 2 ball widths, plus as far as it would have rolled while it
+was out of sight, since it may have bounced off a cushion. A ball seen only once may be rolling at any speed,
+so its track looks as far as the fastest ball rolls (10 m/s, a hard break). When several balls are near
+several tracks, the closest pairs go first, and a ball of a different colour counts as further away. So at a
+collision the cue ball keeps its own track even when it stops where the object ball was. A ball hidden for up
+to half a second (under an arm, two balls touching) carries on with its track. One hidden for longer starts a
+new track. A ball gets a trail once it has rolled a ball's width, so balls that stay put and the jitter of
+finding them get none.
 
 The cue ball is the whitest ball that rolled (bright and without colour, measured on every frame), as long as
 it is about as white as the whitest ball on the table, still ones included. So when the white ball was not

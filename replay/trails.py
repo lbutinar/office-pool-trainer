@@ -3,11 +3,13 @@
 The shot detector finds the balls on every table frame (see shots.py). `Trails.add` links them from frame to
 frame into tracks, one per ball. Each track expects its ball where it would be had it rolled on as it was
 rolling, and takes a ball found within `MAX_JUMP` ball widths of there, plus as far as it would have rolled
-while it was not seen (it may have bounced off a cushion). Where several balls could go with several tracks,
-the nearest go together first, a ball of another colour counting as `COLOUR` ball widths further away per unit
-of whiteness: so at a collision the cue ball stays the cue ball, even when it stops on the object ball's spot.
-A ball hidden for longer than `LOST` seconds starts a new track when it shows again. Positions older than
-`keep` seconds are dropped, like the camera pictures.
+while it was not seen (it may have bounced off a cushion). A track seen only once does not know its ball's
+speed yet, so it takes a ball as far away as the fastest ball rolls (a break), or the ball would start a new
+track on every frame while it is fast. Where several balls could go with several tracks, the nearest go
+together first, a ball of another colour counting as `COLOUR` ball widths further away per unit of whiteness:
+so at a collision the cue ball stays the cue ball, even when it stops on the object ball's spot. A ball hidden
+for longer than `LOST` seconds starts a new track when it shows again. Positions older than `keep` seconds are
+dropped, like the camera pictures (None keeps them all).
 
 While a shot is replayed, every picture gets the tracks from the clip's start up to its own moment drawn
 over it (`paths`, `draw`). Only balls that rolled at least `MOVED` ball widths get a trail, so the balls that
@@ -29,7 +31,7 @@ import numpy as np
 from frames import Frame
 from shots import MAX_JUMP, Balls
 
-FASTEST = 60.0  # ball widths a second (3.4 m/s): no ball rolls faster
+FASTEST = 175.0  # ball widths a second (10 m/s, a hard break): no ball rolls faster
 LOST = 0.5  # seconds a ball may be hidden and still go on with its track
 COLOUR = 10.0  # ball widths that a whiteness difference of 1 counts as, when pairing balls with tracks
 MOVED = 1.0  # ball widths a ball must roll to get a trail
@@ -95,8 +97,8 @@ class Trails:
     """The tracks of the balls on the table, for drawing their trails on the replay. Thread-safe: frames are
     added on the table feed's reader thread and drawn on the web server's."""
 
-    def __init__(self, keep: float = 30.0):
-        self.keep = keep  # seconds of positions kept
+    def __init__(self, keep: float | None = 30.0):
+        self.keep = keep  # seconds of positions kept, None for all
         self._lock = threading.Lock()
         self._tracks: list[Track] = []
         self.ball_width = 0.0  # in picture widths, from the last frame with balls
@@ -104,9 +106,10 @@ class Trails:
     def add(self, t: float, balls: Balls) -> None:
         """The balls found in the frame at time `t`."""
         with self._lock:
-            for track in self._tracks:
-                track.trim(t - self.keep)
-            self._tracks = [tr for tr in self._tracks if tr.times]
+            if self.keep is not None:
+                for track in self._tracks:
+                    track.trim(t - self.keep)
+                self._tracks = [tr for tr in self._tracks if tr.times]
             if not len(balls) or not balls.picture_width:
                 return
             points = balls.centres / balls.picture_width
@@ -117,9 +120,14 @@ class Trails:
                 hidden = t - track.times[-1]
                 if hidden > LOST:
                     continue
-                velocity = track.velocity(FASTEST * width)
-                expected = np.asarray(track.points[-1]) + velocity * hidden
-                reach = width * MAX_JUMP + float(np.linalg.norm(velocity)) * hidden
+                if len(track.times) >= 2:
+                    velocity = track.velocity(FASTEST * width)
+                    expected = np.asarray(track.points[-1]) + velocity * hidden
+                    speed = float(np.linalg.norm(velocity))
+                else:  # seen once: its ball may be rolling at any speed, in any direction
+                    expected = np.asarray(track.points[-1])
+                    speed = FASTEST * width
+                reach = width * MAX_JUMP + speed * hidden
                 distances = np.linalg.norm(points - expected, axis=1)
                 costs = distances / width + COLOUR * np.abs(balls.whiteness - track.whiteness)
                 pairs += [(costs[j], i, j) for j in np.flatnonzero(distances <= reach)]

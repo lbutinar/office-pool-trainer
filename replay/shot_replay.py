@@ -81,7 +81,8 @@ class ShotReplay:
         self.clip_settings = clip or ClipSettings()
         self._clock = clock
         self._history = history  # seconds of pictures the feeds keep, None for no limit
-        self.trails = Trails(keep=history or 30.0) if trails else None
+        self.trails = Trails(keep=history) if trails else None
+        self._trails_failed = False
         self._lock = threading.Lock()
         self._shots = 0
         self._last: Clip | None = None
@@ -96,10 +97,15 @@ class ShotReplay:
     def on_frame(self, t: float, frame: Frame) -> None:
         """Called by the table feed with every frame and its time."""
         shot = self.detector.update(t, frame)
-        if self.trails is not None:
-            self.trails.add(t, self.detector.found)
         if shot is not None:
             self.add(shot, t)
+        if self.trails is not None:
+            try:
+                self.trails.add(t, self.detector.found)
+            except Exception:  # the trails are extra: the shots go on without them
+                if not self._trails_failed:
+                    log.exception("ball trails failed")
+                self._trails_failed = True
 
     def add(self, shot: Shot, now: float) -> Clip:
         """A shot has ended: play it from `now`."""

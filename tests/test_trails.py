@@ -2,7 +2,9 @@ import numpy as np
 import pytest
 from frames import as_jpeg, decode
 from shot_replay import ClipSettings, ShotReplay
-from shots import Balls, Shot, ShotSettings, find_balls
+from shots import Balls, Shot, ShotDetector, ShotSettings, find_balls
+from sources import TestPatternSource
+from test_shot_replay import FakeTime
 from test_shots import FPS, RED, STILL_BALLS, WHITE, rolling, still, stopped, table
 from trails import CUE_COLOUR, OTHER_COLOUR, Trails, mark_cue_ball
 
@@ -176,3 +178,34 @@ def test_a_stripe_is_not_the_cue_ball_when_the_white_one_is_on_the_table():
     trails = Trails()
     play(trails, [balls((420, 100, 0.9), (100 + 5 * i, 200, 0.55)) for i in range(30)])
     assert [p.cue for p in trails.paths(0.0, 1.0)] == [False]
+
+
+def test_a_fast_ball_gets_its_trail_from_the_first_frame():
+    # A break: the cue ball rolls 5 ball widths a frame (8.5 m/s), further than a ball seen once could have
+    # rolled at the old speed limit.
+    trails = Trails()
+    end = play(trails, [balls((50 + 60 * i, 200, 0.85)) for i in range(8)])
+    (path,) = trails.paths(0.0, end)
+    assert path.cue and len(path.points) == 8
+
+
+def test_without_a_limit_on_the_pictures_all_positions_are_kept():
+    trails = Trails(keep=None)
+    play(trails, [balls((400, 300, 0.2))] * 300)  # 10 s
+    (track,) = trails._tracks
+    assert len(track.times) == 300
+    assert ShotReplay(history=None).trails.keep is None
+
+
+def test_a_failure_in_the_trails_does_not_stop_the_shots(monkeypatch):
+    t = FakeTime()
+    source = TestPatternSource(320, 180, 15, t.clock, t.sleep, first=1.0, period=20.0)
+    shots = ShotReplay(ShotDetector(ShotSettings(still=1.0)), clock=t.clock)
+
+    def broken(t: float, found: Balls) -> None:
+        raise RuntimeError("broken")
+
+    monkeypatch.setattr(shots.trails, "add", broken)
+    while t.now < 6.0:  # the ball rolls for 2.5 s; 1 s after it stops the shot is over
+        shots.on_frame(t.now, source.read())
+    assert shots.status(t.now)["shots"] == 1
