@@ -66,6 +66,21 @@ body {
 
 .panel > img:not([src]) { visibility: hidden; }
 
+/* The virtual table fills the main panel in place of the picture. */
+#virtual {
+  position: absolute;
+  inset: 0;
+  padding: 3vh;
+}
+
+#virtual[hidden] { display: none; }
+
+#virtual svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .caption {
   position: absolute;
   top: 2vh;
@@ -218,6 +233,7 @@ body.pointer button:not(:disabled) { cursor: pointer; }
 #controls [data-action="shots"][aria-pressed="true"],
 #controls [data-action="delay"][aria-pressed="true"] { color: var(--replay); border-color: var(--replay); }
 #controls [data-action="live"][aria-pressed="true"],
+#controls [data-action="virtual"][aria-pressed="true"],
 #controls [data-action="inset"][aria-pressed="true"] { color: var(--live); border-color: var(--live); }
 
 #controls .note {

@@ -512,3 +512,19 @@ def test_the_score_survives_a_restart_and_shows_after_the_game(store, shots, clo
     ok(send(restarted, "end", winner=bor))
     last = restarted.view()["last"]["score"]
     assert [p["score"] for p in last["players"]] == [0, 1] and last["leader"] == bor
+
+
+def test_the_kind_of_game_on_the_table(store, shots, clock):
+    table = Table(store, shots, clock=clock, default_kind="snooker")
+    assert table.kind() == "snooker"  # no game yet: the default
+    ok(send(table, "new_game"))
+    assert table.view()["setup"]["kind"] == "snooker"
+    ok(send(table, "kind", kind="9-ball"))
+    assert table.kind() == "9-ball"  # being set up
+    ana, _ = add_players(table, "Ana", "Bor")
+    ok(send(table, "start"))
+    assert table.kind() == "9-ball"  # being played
+    ok(send(table, "end", winner=ana))
+    assert table.kind() == "9-ball"  # the last one played
+    with pytest.raises(ValueError, match="unknown kind"):
+        Table(store, shots, clock=clock, default_kind="bowls")

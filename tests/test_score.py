@@ -2,7 +2,7 @@
 
 import itertools
 
-from score import score
+from score import SNOOKER_BALLS, SNOOKER_COLOURS, score
 from store import Game, Tap
 
 ANA, BOR = 1, 2
@@ -98,3 +98,9 @@ def test_snooker_points_breaks_and_penalties():
 def test_the_last_tap_is_the_newest():
     taps = [pot(ANA, 12), foul(BOR, 14)]
     assert score(POOL, [10], list(reversed(taps))).last_tap == taps[1]
+
+
+def test_every_snooker_ball_has_a_colour_to_show():
+    # The balls come from game_kinds.py, the colours the remote and strip show from SNOOKER_COLOURS: a ball
+    # added to one and not the other would break every /api/status and /api/table.
+    assert set(SNOOKER_COLOURS) == set(SNOOKER_BALLS)

@@ -143,6 +143,7 @@ Useful options (all in `python replay/web.py --help`):
 | `--camera` | Table camera: device index (`0`), stream URL, video file or `test` |
 | `--stroke` | Second camera for the stroke, shown on the right, for example a phone running an IP camera app (`http://<phone>:8080/video`) |
 | `--delay` | Seconds of delay for the fixed delay view, key `d` (default 10) |
+| `--game` | The kind of game before the first one is played: `8-ball` (default), `9-ball` or `snooker` (for the virtual table) |
 | `--no-trails` | No ball trails on the shot replays |
 | `--shot-move`, `--shot-still`, `--cloth-hue`, `--ball-edge`, ... | How balls are found, when they count as moving and when a shot is over, see [docs/shot-detection.md](docs/shot-detection.md) |
 | `--rotate`, `--crop x,y,w,h` | Turn the table image and cut it down to the table (camera pixels) |
@@ -155,10 +156,18 @@ Useful options (all in `python replay/web.py --help`):
 | `--sounds` | Folder of sound files of your own, such as `foul.mp3` (default `sounds` in `--data`) |
 | `--width`, `--height`, `--fps` | What to ask the camera for (default 1920x1080 at 30, the table camera's full-view mode, see [docs/camera.md](docs/camera.md)) |
 
-The controls bar along the top of the screen has shot replays, fixed delay, live, the live corner,
-*Minimise* and *Close*. Keys on the screen: `a`
-live with shot replays (the default), `d` fixed delay, `l` live only, `r` replay the last shot, `space`
-skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
+The controls bar along the top of the screen has shot replays, fixed delay, live, virtual table, the live
+corner, *Minimise* and *Close*. Keys on the screen: `a`
+live with shot replays (the default), `d` fixed delay, `l` live only, `v` virtual table, `r` replay the last
+shot, `space` skip the replay, `i` live corner on/off (fixed delay only), `f` full screen on/off.
+
+The **virtual table** draws a plain table with every ball the app finds on it, as the ball of the game it
+takes it for: big enough to read, with the pool balls' numbers and stripes. The balls of the set it did not
+find wait in a tray under the table, and a ball it can't tell gets a "?". Set the balls up and compare: a ball
+in the tray is one the app does not see, so it can't tell when that ball moves (see
+[docs/shot-detection.md](docs/shot-detection.md) for what to tune). The game is the one being played or set
+up on the remote, else the last one played, else `--game`. The kinds of game and their balls are in
+`replay/game_kinds.py`: a new kind of game is one entry there.
 
 If a camera is unplugged or the phone app closes, its picture shows NO SIGNAL and the app reconnects by
 itself when the camera comes back. If the app restarts (every deploy), the screen shows *Reconnecting* and

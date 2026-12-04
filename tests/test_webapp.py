@@ -13,7 +13,7 @@ from shot_replay import ShotReplay
 from shots import Shot
 from store import Store
 from web import ANY_HOST, parse_args, remote_url
-from webapp import create_app, mjpeg, mjpeg_part, pick_item, shot_with_trails
+from webapp import create_app, mjpeg, mjpeg_part, newest_frame, pick_item, shot_with_trails
 
 
 class FakeFeed:
@@ -76,6 +76,43 @@ def test_mjpeg_sends_each_new_frame_once():
         return [await anext(stream), await anext(stream)]
 
     assert asyncio.run(first_two()) == [mjpeg_part(a), mjpeg_part(b)]
+
+
+def test_layout_shows_the_balls_found_on_the_newest_table_picture():
+    from test_shots import STILL_BALLS, table
+
+    feed = FakeFeed("table")
+    with TestClient(create_app(feed)) as client:
+        assert client.get("/api/layout").json() == {"connected": False}  # no signal
+        feed.live = as_jpeg(table(STILL_BALLS), 95)
+        layout = client.get("/api/layout").json()
+    assert layout["connected"] and layout["cloth"] is not None
+    assert len(layout["balls"]) == 3
+    assert layout["game"]["name"] == "8-ball"  # the default kind
+    assert {"cue", "3"} <= {b["ball"] for b in layout["balls"]}  # white and red; the dark blue isn't told
+    assert len(layout["missing"]) == 16 - 2
+
+
+def test_layout_is_measured_on_the_raw_frame_not_the_jpeg():
+    from test_shots import STILL_BALLS, table
+
+    frame = table(STILL_BALLS)
+    feed = FakeFeed("table")
+    feed.live_item = lambda: b"not a jpeg"  # would fail to decode if it were used
+    feed.live = lambda: frame
+    assert newest_frame(feed) is frame
+    feed.live = lambda: None  # a feed without a raw frame yet: the JPEG, decoded
+    feed.live_item = lambda: as_jpeg(frame, 95)
+    assert newest_frame(feed).shape == frame.shape
+    feed.live_item = lambda: None
+    assert newest_frame(feed) is None
+
+
+def test_the_kind_of_game_before_the_first_one():
+    assert parse_args([]).game == "8-ball"
+    assert parse_args(["--game", "snooker"]).game == "snooker"
+    with pytest.raises(SystemExit):
+        parse_args(["--game", "bowls"])
 
 
 def test_mjpeg_finishes_each_new_frame_on_a_worker_thread():
