@@ -93,6 +93,28 @@ def pick_item(feed: StreamFeed, view: str, now: float, shot_time: float | None =
     return live if old is None else old
 
 
+def shot_with_trails(
+    feed: StreamFeed, shots: ShotReplay, clock: Callable[[], float]
+) -> tuple[Callable[[], Item | None], Callable[[Item], Item]]:
+    """`next_item` and `finish` for `mjpeg`: the table camera's `shot` view (see `pick_item`) with the balls'
+    trails drawn on it. `next_item` remembers which moment of the replay the picture it picked shows, and
+    `finish` draws the trails up to that moment, so picture and trails always match. The live picture shown
+    when no shot is replayed, or when its pictures are no longer kept, gets no trails."""
+    shown: list[tuple[float, float] | None] = [None]
+
+    def next_item() -> Item | None:
+        live = feed.live_item()
+        moment = shots.moment(clock())
+        old = None if live is None or moment is None else feed.item_at(moment[1])
+        shown[0] = None if old is None else moment
+        return live if old is None else old
+
+    def finish(item: Item) -> Item:
+        return shots.with_trails(item, shown[0])
+
+    return next_item, finish
+
+
 def mjpeg_part(jpeg: bytes) -> bytes:
     head = f"--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n"
     return head.encode() + jpeg + b"\r\n"
@@ -111,8 +133,9 @@ async def mjpeg(
 ) -> AsyncIterator[bytes]:
     """Endless MJPEG stream: every `interval` seconds, send the current frame if it is a new one.
 
-    `finish` changes each frame before it is sent (the trails on a shot replay). It decodes and encodes a
-    picture, so it runs on a worker thread, where it does not hold up the other streams."""
+    `finish` changes each frame before it is sent (the trails on a shot replay). It is called with the frame
+    `next_item` has just given, before `next_item` is called again. It decodes and encodes a picture, so it
+    runs on a worker thread, where it does not hold up the other streams."""
     last: Item | None = None
     while True:
         item = next_item()
@@ -266,10 +289,9 @@ def create_app(
             now = clock()
             return pick_item(feed, view, now, shots.frame_time(now))
 
-        def with_trails(item: Item) -> Item:
-            return shots.with_trails(item, clock())
-
-        finish = with_trails if feed is table and view == "shot" else None
+        finish = None
+        if feed is table and view == "shot" and shots.trails is not None:
+            next_item, finish = shot_with_trails(feed, shots, clock)
         frames = mjpeg(next_item, interval, jpeg_quality, finish=finish)
         return StreamingResponse(
             frames, media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}", headers=NO_CACHE

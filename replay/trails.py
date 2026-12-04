@@ -1,17 +1,21 @@
 """Ball trails on the shot replay: the path each ball has rolled so far, the cue ball's in white.
 
 The shot detector finds the balls on every table frame (see shots.py). `Trails.add` links them from frame to
-frame into tracks, one per ball: every ball goes with the nearest track that could have rolled there since it
-was last seen (at most `MAX_JUMP` ball widths a frame, `FASTEST` ball widths a second); a ball hidden for
-longer than `LOST` seconds starts a new track when it shows again. Tracks older than `keep` seconds are
-dropped, like the camera pictures.
+frame into tracks, one per ball. Each track expects its ball where it would be had it rolled on as it was
+rolling, and takes a ball found within `MAX_JUMP` ball widths of there, plus as far as it would have rolled
+while it was not seen (it may have bounced off a cushion). Where several balls could go with several tracks,
+the nearest go together first, a ball of another colour counting as `COLOUR` ball widths further away per unit
+of whiteness: so at a collision the cue ball stays the cue ball, even when it stops on the object ball's spot.
+A ball hidden for longer than `LOST` seconds starts a new track when it shows again. Positions older than
+`keep` seconds are dropped, like the camera pictures.
 
 While a shot is replayed, every picture gets the tracks from the clip's start up to its own moment drawn
 over it (`paths`, `draw`). Only balls that rolled at least `MOVED` ball widths get a trail, so the balls that
-stayed put and the jitter of finding them get none. The cue ball's trail is white, the others' orange like the
-replay's label. The cue ball is the whitest ball that rolled. A ball lost for a moment (under an arm, or two
-balls touching) leaves two tracks; a track that is about as white as the cue ball's and never on the table at
-the same time as it is the cue ball too.
+stayed put and the jitter of finding them get none. The cue ball's trail is white, the others' orange like
+the replay's label. The cue ball is the whitest ball that rolled, if it is about as white as the whitest ball
+on the table (still ones included): when the cue ball was not found while it rolled, a stripe does not get its
+white trail. A ball lost for a moment (under an arm, or two balls touching) leaves two tracks; a track that is
+about as white as the cue ball's and never on the table at the same time as it is the cue ball too.
 """
 
 from __future__ import annotations
@@ -25,11 +29,12 @@ import numpy as np
 from frames import Frame
 from shots import MAX_JUMP, Balls
 
-FASTEST = 60.0  # ball widths a second (3.4 m/s): how far a hidden ball can have rolled
+FASTEST = 60.0  # ball widths a second (3.4 m/s): no ball rolls faster
 LOST = 0.5  # seconds a ball may be hidden and still go on with its track
+COLOUR = 10.0  # ball widths that a whiteness difference of 1 counts as, when pairing balls with tracks
 MOVED = 1.0  # ball widths a ball must roll to get a trail
 WHITE_LEAST = 0.4  # the cue ball is at least this white (see shots.whiteness)
-WHITE_MARGIN = 0.1  # how much less white than the cue ball's another piece of its track may be
+WHITE_MARGIN = 0.1  # how much less white than the whitest ball the cue ball, or a piece of its track, may be
 
 CUE_COLOUR = (255, 255, 255)  # BGR: white
 OTHER_COLOUR = (0, 170, 255)  # BGR: the screen's replay orange, rgb(255 170 0)
@@ -40,11 +45,13 @@ SUBPIXEL = 4  # bits of sub-pixel precision for drawing
 
 @dataclass
 class Track:
-    """One ball's positions: times, and points in picture widths (x and y both divided by the width)."""
+    """One ball's positions: times, and points in picture widths (x and y both divided by the width), with
+    its whiteness in each frame."""
 
     times: list[float] = field(default_factory=list)
     points: list[tuple[float, float]] = field(default_factory=list)
-    white: float = 0.0  # sum of its whiteness in every frame
+    whites: list[float] = field(default_factory=list)
+    white: float = 0.0  # sum of `whites`
 
     @property
     def whiteness(self) -> float:
@@ -53,7 +60,24 @@ class Track:
     def add(self, t: float, point: tuple[float, float], white: float) -> None:
         self.times.append(t)
         self.points.append(point)
+        self.whites.append(white)
         self.white += white
+
+    def trim(self, oldest: float) -> None:
+        """Forget the positions from before `oldest`."""
+        n = bisect.bisect_left(self.times, oldest)
+        if n:
+            self.white -= sum(self.whites[:n])
+            del self.times[:n], self.points[:n], self.whites[:n]
+
+    def velocity(self, fastest: float) -> np.ndarray:
+        """Picture widths a second, from the last two positions, at most `fastest`."""
+        dt = self.times[-1] - self.times[-2] if len(self.times) >= 2 else 0.0
+        if dt <= 0:
+            return np.zeros(2)
+        v = np.subtract(self.points[-1], self.points[-2]) / dt
+        speed = float(np.linalg.norm(v))
+        return v if speed <= fastest else v * (fastest / speed)
 
 
 @dataclass(frozen=True)
@@ -72,7 +96,7 @@ class Trails:
     added on the table feed's reader thread and drawn on the web server's."""
 
     def __init__(self, keep: float = 30.0):
-        self.keep = keep  # seconds of tracks kept
+        self.keep = keep  # seconds of positions kept
         self._lock = threading.Lock()
         self._tracks: list[Track] = []
         self.ball_width = 0.0  # in picture widths, from the last frame with balls
@@ -80,7 +104,9 @@ class Trails:
     def add(self, t: float, balls: Balls) -> None:
         """The balls found in the frame at time `t`."""
         with self._lock:
-            self._tracks = [tr for tr in self._tracks if tr.times[-1] >= t - self.keep]
+            for track in self._tracks:
+                track.trim(t - self.keep)
+            self._tracks = [tr for tr in self._tracks if tr.times]
             if not len(balls) or not balls.picture_width:
                 return
             points = balls.centres / balls.picture_width
@@ -91,12 +117,15 @@ class Trails:
                 hidden = t - track.times[-1]
                 if hidden > LOST:
                     continue
-                reach = width * max(MAX_JUMP, FASTEST * hidden)
-                distances = np.linalg.norm(points - track.points[-1], axis=1)
-                pairs += [(distances[j], i, j) for j in np.flatnonzero(distances <= reach)]
+                velocity = track.velocity(FASTEST * width)
+                expected = np.asarray(track.points[-1]) + velocity * hidden
+                reach = width * MAX_JUMP + float(np.linalg.norm(velocity)) * hidden
+                distances = np.linalg.norm(points - expected, axis=1)
+                costs = distances / width + COLOUR * np.abs(balls.whiteness - track.whiteness)
+                pairs += [(costs[j], i, j) for j in np.flatnonzero(distances <= reach)]
             pairs.sort()
             taken_tracks, taken_balls = set(), set()
-            for _, i, j in pairs:  # the nearest first
+            for _, i, j in pairs:  # the nearest, of the same colour, first
                 if i in taken_tracks or j in taken_balls:
                     continue
                 taken_tracks.add(i)
@@ -123,7 +152,8 @@ class Trails:
         for points, (first, last), white in parts:
             if np.linalg.norm(points - points[0], axis=1).max() >= MOVED * width:
                 paths.append(Path(points, first, last, white))
-        return mark_cue_ball(paths)
+        on_table = max((white for _, _, white in parts), default=0.0)
+        return mark_cue_ball(paths, on_table)
 
     def draw(self, frame: Frame, paths: list[Path]) -> Frame:
         """A copy of `frame` with `paths` drawn over it."""
@@ -139,13 +169,14 @@ class Trails:
         return cv2.addWeighted(lines, OPACITY, frame, 1 - OPACITY, 0)
 
 
-def mark_cue_ball(paths: list[Path]) -> list[Path]:
-    """`paths` with the cue ball's marked and put last: the whitest, if it is white enough, and any other
-    about as white that never was on the table at the same time as it (the same ball, lost for a moment)."""
+def mark_cue_ball(paths: list[Path], on_table: float = 0.0) -> list[Path]:
+    """`paths` with the cue ball's marked and put last: the whitest, if it is white enough and about as white
+    as the whitest ball on the table (`on_table`, still balls included), and any other about as white that
+    never was on the table at the same time as it (the same ball, lost for a moment)."""
     if not paths:
         return paths
     whitest = max(paths, key=lambda p: p.whiteness)
-    if whitest.whiteness < WHITE_LEAST:
+    if whitest.whiteness < max(WHITE_LEAST, on_table - WHITE_MARGIN):
         return paths
     cue = [whitest]
     for path in sorted(paths, key=lambda p: -p.whiteness):

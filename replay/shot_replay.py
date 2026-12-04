@@ -138,17 +138,23 @@ class ShotReplay:
     def frame_time(self, now: float) -> float | None:
         """The moment of the buffered pictures to show now, or None when nothing was replayed (or after
         Skip). After a clip has played, its last moment is held until the screen goes back to live."""
-        playback = self._playback
-        return None if playback is None else playback.clip.start + playback.position(now)
+        moment = self.moment(now)
+        return None if moment is None else moment[1]
 
-    def with_trails(self, item: Frame | bytes, now: float) -> Frame | bytes:
-        """A table picture of the replay shown `now` (as the feed keeps it), with the trails of the balls that
-        rolled since the clip started drawn over it. Unchanged without a replay, or before a ball rolls."""
+    def moment(self, now: float) -> tuple[float, float] | None:
+        """The start of the clip being shown and the moment of it to show now, or None (see `frame_time`)."""
         playback = self._playback
-        if playback is None or self.trails is None:
+        if playback is None:
+            return None
+        return playback.clip.start, playback.clip.start + playback.position(now)
+
+    def with_trails(self, item: Frame | bytes, moment: tuple[float, float] | None) -> Frame | bytes:
+        """A table picture of the replay (as the feed keeps it) from `moment` (see `moment`), with the trails
+        of the balls that rolled since the clip started drawn over it. Unchanged when `moment` is None (the
+        picture is not one of the replay), or before a ball rolls."""
+        if moment is None or self.trails is None:
             return item
-        start = playback.clip.start
-        paths = self.trails.paths(start, start + playback.position(now))
+        paths = self.trails.paths(*moment)
         return self.trails.draw(decode(item), paths) if paths else item
 
     def status(self, now: float) -> dict:
