@@ -4,8 +4,11 @@ The camera hangs fixed from the lamp and `--crop` cuts its picture, so the table
 Finding it again from the cloth's colour on every frame made it wobble with the lamp, the camera's exposure
 and anything blue touching the rail. So it is learnt once: for `LEARN_SECONDS` the cloth's pixels
 (`cloth_mask`) are taken every `LEARN_STEP` seconds, a pixel that was cloth in at least half of them is cloth,
-and the largest patch of those, filled in, is the table. From then on it does not move: balls are looked for
-only on it (shots.py), and the virtual table draws it (layout.py).
+and the largest patch of those is the table as the camera sees it. Its edge is ragged where the cloth's colour
+is off (the dark line where the cloth meets a cushion, a lamp's reflection), so the table is made what a pool
+table is: four straight sides, each a line fitted along the patch's edge away from the pockets, meeting at the
+corners, with a pocket cut out at each corner and halfway along each long side. From then on it does not move:
+balls are looked for only on it (shots.py), and the virtual table draws it (layout.py).
 
 It is saved in a file (`table.json` in the `--data` folder) with the size of the small picture the balls are
 found on and the camera options that shape the picture, and used again on the next start, so a restart or a
@@ -39,10 +42,14 @@ LEARN_STEP = 0.5  # seconds between the pictures taken for that
 # than the largest is a picture of one colour all over (a dark or covered camera), where all looks like cloth.
 SMALLEST_TABLE = 0.2
 LARGEST_TABLE = 0.9
-# Gaps in the cloth this narrow, as a share of the picture's width, are closed: the dark line where the cloth
-# meets a cushion is too dark for cloth and cut a slit along the cushion from a pocket (1-2 px at the table).
-# The pockets' notches are far wider (about 5 % of the width), so they stay.
-CLOSE_GAP = 0.012
+# The stretches of each side, as shares of its length, that its straight line is fitted to: away from the
+# pockets in the corners and halfway along.
+SIDE_SPANS = ((0.1, 0.4), (0.6, 0.9))
+LEAST_FIT = 0.9  # the straight table must cover this share of the patch, and the patch this share of it
+NOTCH = 1.5  # pixels: edge points further inside a side's line than this are a notch, not the side
+# A pocket's radius, as a share of the table's width: cut out of where balls are looked for. At the table the
+# middle pockets' mouths are about 6 % of the width across and the corners' a little wider.
+POCKET = 0.035
 
 
 def cloth_mask(hsv: np.ndarray, s: ShotSettings) -> np.ndarray:
@@ -67,17 +74,22 @@ def largest_patch(mask: np.ndarray) -> np.ndarray | None:
 
 
 class TableArea:
-    """The table in the small picture: its outline, filled in as a mask, how far each pixel of it is from its
-    edge, and its bounding box (x, y, width, height)."""
+    """The table in the small picture: its outline, filled in as a mask (less the pockets, given their
+    radius `pocket` in pixels and a four-cornered outline), how far each pixel of it is from its edge, and its
+    bounding box (x, y, width, height)."""
 
-    def __init__(self, outline: np.ndarray, size: tuple[int, int]):
+    def __init__(self, outline: np.ndarray, size: tuple[int, int], pocket: float = 0.0):
         self.outline = np.asarray(outline, np.int32).reshape(-1, 1, 2)
         self.size = (int(size[0]), int(size[1]))  # the small picture's width and height
+        self.pocket = float(pocket)
         w, h = self.size
         self.mask = np.zeros((h, w), np.uint8)
         cv2.drawContours(self.mask, [self.outline], -1, 255, -1)
-        self.from_edge = cv2.distanceTransform(self.mask, cv2.DIST_L2, 3)
         self.box = tuple(int(v) for v in cv2.boundingRect(self.outline))
+        if self.pocket > 0 and len(self.outline) == 4:
+            for x, y in pockets(self.outline.reshape(4, 2)):
+                cv2.circle(self.mask, (round(x), round(y)), round(self.pocket), 0, -1)
+        self.from_edge = cv2.distanceTransform(self.mask, cv2.DIST_L2, 3)
 
     @classmethod
     def of_frame(cls, hsv: np.ndarray, s: ShotSettings) -> TableArea | None:
@@ -93,18 +105,115 @@ class TableArea:
             "camera": camera,
             "size": list(self.size),
             "outline": self.outline.reshape(-1, 2).tolist(),
+            "pocket": self.pocket,
             "learnt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
 
     @classmethod
     def from_json(cls, data: dict) -> TableArea:
-        return cls(np.array(data["outline"], np.int32), tuple(data["size"]))
+        return cls(np.array(data["outline"], np.int32), tuple(data["size"]), float(data.get("pocket", 0.0)))
+
+
+def pockets(corners: np.ndarray) -> list[tuple[float, float]]:
+    """Where the six pockets are on a table with these four corners (in order round it): the corners, and
+    halfway along the two long sides."""
+    c = [(float(x), float(y)) for x, y in corners]
+    sides = [(c[i], c[(i + 1) % 4]) for i in range(4)]
+    length = [np.hypot(b[0] - a[0], b[1] - a[1]) for a, b in sides]
+    long_sides = (0, 2) if length[0] + length[2] >= length[1] + length[3] else (1, 3)
+    middles = [
+        ((sides[i][0][0] + sides[i][1][0]) / 2, (sides[i][0][1] + sides[i][1][1]) / 2) for i in long_sides
+    ]
+    return c + middles
+
+
+def side_points(patch: np.ndarray) -> list[np.ndarray]:
+    """Points along the edge of `patch` (a filled mask) on each side, top, right, bottom and left, taken only
+    along the stretches `SIDE_SPANS`, away from the pockets."""
+    x, y, w, h = cv2.boundingRect(patch)
+    top, right, bottom, left = [], [], [], []
+    for a, b in SIDE_SPANS:
+        for c in range(x + round(a * w), x + round(b * w)):
+            rows = np.flatnonzero(patch[y : y + h, c])
+            if len(rows):
+                top.append((c, y + rows[0]))
+                bottom.append((c, y + rows[-1]))
+        for r in range(y + round(a * h), y + round(b * h)):
+            cols = np.flatnonzero(patch[r, x : x + w])
+            if len(cols):
+                left.append((x + cols[0], r))
+                right.append((x + cols[-1], r))
+    return [np.array(p, np.float32).reshape(-1, 2) for p in (top, right, bottom, left)]
+
+
+def crossing(p: np.ndarray, q: np.ndarray) -> tuple[float, float] | None:
+    """Where two lines (vx, vy, x0, y0, as cv2.fitLine gives them) cross; None when they are parallel."""
+    vx1, vy1, x1, y1 = (float(v) for v in p)
+    vx2, vy2, x2, y2 = (float(v) for v in q)
+    det = vx1 * vy2 - vy1 * vx2
+    if abs(det) < 1e-6:
+        return None
+    t = ((x2 - x1) * vy2 - (y2 - y1) * vx2) / det
+    return x1 + t * vx1, y1 + t * vy1
+
+
+def fit_line(points: np.ndarray) -> np.ndarray | None:
+    return cv2.fitLine(points, cv2.DIST_HUBER, 0, 0.01, 0.01).ravel() if len(points) >= 10 else None
+
+
+def outward_of(line: np.ndarray, points: np.ndarray, axis: int, outward: int) -> np.ndarray:
+    """How far each point lies outside `line`, in pixels across the side (negative: inside)."""
+    along = 1 - axis
+    v, p0 = line[:2], line[2:]
+    on_line = p0[axis] + (points[:, along] - p0[along]) * v[axis] / v[along]
+    return (points[:, axis] - on_line) * outward
+
+
+def outer_line(points: np.ndarray, axis: int, outward: int) -> np.ndarray | None:
+    """A straight line along the outer edge of one side's `points`, taken along its two stretches
+    (`SIDE_SPANS`). A notch or a dark line only ever cuts into the cloth, never out of it, and can cut along a
+    whole stretch (the line where the cloth meets the cushion, between two pockets). So lines are fitted to
+    each stretch and to both, the one with the fewest points more than `NOTCH` pixels outside it is the edge,
+    and it is fitted again to the points on it. `axis` is the coordinate across the side (1 for top and
+    bottom, 0 for left and right) and `outward` +1 or -1, the way out of the table along it."""
+    along = 1 - axis
+    if len(points) < 10 or np.ptp(points[:, along]) < 1:
+        return None
+    split = points[:, along] < np.median(points[:, along])
+    candidates = [line for line in map(fit_line, (points, points[split], points[~split])) if line is not None]
+    candidates = [line for line in candidates if abs(line[along]) > 0.5]  # along the side, not across it
+    if not candidates:
+        return None
+    best = min(candidates, key=lambda line: int((outward_of(line, points, axis, outward) > NOTCH).sum()))
+    on_it = points[np.abs(outward_of(best, points, axis, outward)) <= NOTCH]
+    return fit_line(on_it) if len(on_it) >= 10 else best
+
+
+def straight_table(patch: np.ndarray) -> np.ndarray | None:
+    """The four corners (top left, top right, bottom right, bottom left) of the table in `patch`, a filled
+    mask of the cloth as the camera sees it: a straight line fitted along the outer edge of each side, where
+    they cross. None if a side can't be fitted."""
+    top, right, bottom, left = side_points(patch)
+    lines = [
+        outer_line(top, 1, -1),
+        outer_line(right, 0, 1),
+        outer_line(bottom, 1, 1),
+        outer_line(left, 0, -1),
+    ]
+    if any(line is None for line in lines):
+        return None
+    top, right, bottom, left = lines
+    corners = [crossing(top, left), crossing(top, right), crossing(bottom, right), crossing(bottom, left)]
+    if any(c is None for c in corners):
+        return None
+    return np.array(corners, np.float32)
 
 
 class TableLearner:
     """Learns the table from pictures taken every `step` seconds over `seconds`: the pixels that were cloth in
-    at least half of them, the largest patch, filled in. Someone leaning over the table for a moment, or
-    blue jeans against the rail, are in too few of them to count."""
+    at least half of them, the largest patch, made straight (`straight_table`) with its pockets cut out.
+    Someone leaning over the table for a moment, or blue jeans against the rail, are in too few of them to
+    count."""
 
     def __init__(self, settings: ShotSettings, seconds: float = LEARN_SECONDS, step: float = LEARN_STEP):
         self.settings = settings
@@ -134,16 +243,20 @@ class TableLearner:
         if self._count < self._needed:
             return None
         mostly = (self._votes * 2 >= self._count).astype(np.uint8) * 255
-        size = max(3, round(CLOSE_GAP * mostly.shape[1]) // 2 * 2 + 1)  # odd
-        mostly = cv2.morphologyEx(
-            mostly, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
-        )
         self.reset()
         outline = largest_patch(mostly)
         if outline is None or not SMALLEST_TABLE <= cv2.contourArea(outline) / mostly.size <= LARGEST_TABLE:
             log.info("table: not found yet, looking again")
             return None
-        return TableArea(outline, (mostly.shape[1], mostly.shape[0]))
+        patch = np.zeros_like(mostly)
+        cv2.drawContours(patch, [outline], -1, 255, -1)
+        corners = straight_table(patch)
+        fit = 0.0 if corners is None else cv2.contourArea(corners) / cv2.contourArea(outline)
+        if not LEAST_FIT <= fit <= 1 / LEAST_FIT:
+            log.info("table: its sides are not straight, looking again")
+            return None
+        width = float(np.hypot(*(corners[1] - corners[0])))
+        return TableArea(np.round(corners), (mostly.shape[1], mostly.shape[0]), POCKET * width)
 
 
 class TableLock:

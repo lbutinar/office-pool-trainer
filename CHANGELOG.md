@@ -80,8 +80,9 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
 ### Changed
 - The table is locked in place (#50). The camera doesn't move, so the app learns where the table is from its
   first 10 seconds of pictures and keeps it there, instead of finding it again from the cloth's colour on
-  every frame; each frame only looks for the balls on it. The virtual table no longer wobbles, and draws the
-  same table the balls are looked for on. The table is saved in `table.json` in the `--data` folder and used
+  every frame; each frame only looks for the balls on it. The table is four straight sides with six pockets,
+  fitted to the cloth's edge, so the virtual table draws a clean table that no longer wobbles or has notches,
+  and it is the same table the balls are looked for on. The table is saved in `table.json` in the `--data` folder and used
   again after a restart or a deploy; it is learnt again by itself when the camera options (`--crop`,
   `--straighten`, ...) change. If the camera is moved, delete `table.json` and restart the app.
 - A shot replay fills the table picture: the small live picture in the corner is gone during shot replays. It

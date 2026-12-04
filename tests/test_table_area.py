@@ -51,6 +51,33 @@ def test_the_dark_line_along_a_cushion_does_not_cut_into_the_table():
     assert area.mask[BOTTOM + 4, LEFT - 4] == 0  # the pocket is still not the table
 
 
+def test_the_table_is_four_straight_sides_whatever_notches_its_edge_has():
+    # As at the table: a lamp's reflection and dark spots on the cushions make notches in the cloth's edge,
+    # and the camera hangs a little turned.
+    frames = samples()
+    for frame in frames:
+        for x, y in ((LEFT - 6, 90), (LEFT - 4, 120), (RIGHT + 5, 60), (180, TOP - 6), (400, BOTTOM + 5)):
+            cv2.circle(frame, (x, y), 4, (20, 20, 20), -1)
+    turn = cv2.getRotationMatrix2D((W / 2, H / 2), 1.5, 1.0)
+    frames = [cv2.warpAffine(f, turn, (W, H), borderValue=FLOOR) for f in frames]
+    area = learn(TableLock(ShotSettings()), frames)
+    assert area is not None and len(area.outline) == 4
+    # The cushions' outer edge (8 px out from the cloth), turned the same way.
+    edge = np.array(
+        [[LEFT - 8, TOP - 8], [RIGHT + 8, TOP - 8], [RIGHT + 8, BOTTOM + 8], [LEFT - 8, BOTTOM + 8]]
+    )
+    expected = cv2.transform(edge.reshape(-1, 1, 2).astype(np.float32), turn).reshape(4, 2)
+    assert np.abs(area.outline.reshape(4, 2) - expected).max() <= 2.5
+
+
+def test_the_pockets_are_cut_out_of_the_locked_table():
+    area = learn(TableLock(ShotSettings()), samples())
+    (x0, y0), (x1, _), (_, y1) = area.outline.reshape(4, 2)[:3]
+    for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), ((x0 + x1) // 2, y0), ((x0 + x1) // 2, y1)):
+        assert area.mask[y + (2 if y == y0 else -2), x + (2 if x == x0 else -2 if x == x1 else 0)] == 0
+    assert area.mask[(y0 + y1) // 2, x0 + 2] == 255  # the cushion between the pockets is not cut
+
+
 def test_pictures_closer_together_than_the_step_are_not_counted_twice():
     learner = TableLearner(ShotSettings())
     frames = [table() for _ in range(300)]  # 10 s at 30 fps: only every 15th is taken

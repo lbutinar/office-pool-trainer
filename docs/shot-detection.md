@@ -22,9 +22,16 @@ it was replaced by this one.
    of a similar blue touching the cloth (jeans or a shirt against the rail, a blue mat) can join it, and the
    table found on each frame wobbled with the lamp and the exposure. Instead the table is **learnt** from the
    first 10 seconds of pictures, one every 0.5 s: a pixel that was cloth in at least half of them is cloth,
-   and the largest patch of those, filled in, is the table. Everything outside it (rails, floor, people around
-   the table) is ignored from then on. A patch smaller than a fifth of the picture, or nearly all of it (a
-   dark or covered camera), is no table, and the app looks again.
+   and the largest patch of those is the table as the camera sees it. Its edge is ragged where the cloth's
+   colour is off: a lamp's reflection, dark spots on a cushion, and the dark line where the cloth meets a
+   cushion, which can cut along a whole cushion between two pockets. So the table is made what a pool table
+   is: **four straight sides**. Each is a line fitted along the patch's edge where it runs between the pockets
+   (10-40 % and 60-90 % of the way along). Those cuts only ever go into the cloth, so of the lines through
+   either stretch or both, the one with the fewest edge points outside it is the side. The corners are where
+   the sides cross, and a pocket (`POCKET`, 3.5 % of the table's width across) is cut out at each corner and
+   halfway along each long side. Everything outside it (rails, pockets, floor, people around the table) is
+   ignored from then on. A patch smaller than a fifth of the picture, or nearly all of it (a dark or covered
+   camera), or one whose straight sides don't fit it, is no table, and the app looks again.
 
    The table is saved in `table.json` in the `--data` folder, with the size of the small picture and the
    camera options that shape the picture (`--width`, `--height`, `--rotate`, `--crop`, `--straighten`,

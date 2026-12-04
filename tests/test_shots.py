@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 import pytest
 from shots import Balls, ShotDetector, ShotSettings, find_balls, moved_balls
-from table_area import LEARN_SECONDS, TableArea, TableLock
+from table_area import LEARN_SECONDS, LEARN_STEP, TableLock
 
 FPS = 30
 W, H = 520, 370  # the size the detector works at, so the drawing is what it sees
@@ -116,10 +116,23 @@ def test_pockets_rails_people_and_arms_are_not_balls():
 
 def locked(settings: ShotSettings | None = None) -> TableLock:
     """A table lock that has learnt the empty table."""
-    settings = settings or ShotSettings()
-    lock = TableLock(settings)
-    lock.area = TableArea.of_frame(cv2.cvtColor(table(), cv2.COLOR_BGR2HSV), settings)
+    lock = TableLock(settings or ShotSettings())
+    for i in range(round(LEARN_SECONDS / LEARN_STEP)):
+        lock.update(i * LEARN_STEP, table())
+    assert lock.area is not None
     return lock
+
+
+def test_on_the_locked_table_pockets_are_not_balls_and_a_ball_against_the_cushion_is():
+    area = locked().area
+    assert len(find_balls(table(), ShotSettings(), area)) == 0
+    balls = find_balls(table([*STILL_BALLS, (40, 200, WHITE)]), ShotSettings(), area)
+    assert sorted((round(x), round(y)) for x, y in balls.centres) == [
+        (40, 200),
+        (150, 120),
+        (350, 250),
+        (420, 100),
+    ]
 
 
 def test_something_of_the_cloths_colour_touching_the_table_does_not_make_it_bigger():
