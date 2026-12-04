@@ -109,6 +109,13 @@ All notable changes are listed here. Format based on [Keep a Changelog](https://
   reach in. A ball's centre must be `--ball-nose` (0.6 % of the width) inside it; `--ball-edge` is used only
   until the table is learnt. On a minute filmed at the table with nobody playing, 7 replays of nothing are
   now none, and about one more ball is found per frame.
+- The phone remote gets back in touch with the table PC after the phone was locked or the browser was in the
+  background, so a game can be ended from it mid-game (#47). When a phone sleeps or changes network, the
+  connection a request was using can die without the browser ever saying so, and the remote waited for it
+  forever: no new state, and after a tap every button stayed greyed out. Every request now has a time limit
+  (5 s for a tap, sent again as before; 30 s for the wait for a change), and the remote asks again the moment
+  the page is back in front or the network is back. A remote in a background tab now holds no connection, so
+  forgotten remote tabs no longer use up the few a phone's browser allows to the table PC.
 - Balls lying still no longer count as moving (#38). It made shots out of nothing at the table, kept a shot
   going after its balls stopped and cut replays off, and drew trails where there was no ball. The ball finder
   compared every pixel with one cloth colour taken from the middle of the table; under the lamp, and as the

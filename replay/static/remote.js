@@ -5,9 +5,17 @@
 // again unchanged if the network drops it, so a retry never counts twice. Commands that act on what this phone
 // shows carry the version it was drawn from; if someone else changed things in between, the server says
 // "conflict", and the page redraws so the player can look again (decision record 0002, point 4).
+//
+// A phone that sleeps or changes network can leave a request on a connection that is gone, and the browser
+// may never say so (#47). So every request has a time limit, and the page stops waiting while it is in the
+// background and asks again the moment it is back in front: a remote opened again mid-game shows the game as
+// it is now. Remotes left in background tabs hold no connection, so they never use up the few a phone's
+// browser allows to the table PC.
 "use strict";
 
 const RETRIES = [500, 1000, 2000, 4000]; // ms to wait before each retry of a command that got no answer
+const SEND_TIMEOUT = 5000; // ms a command may take before it is sent again
+const WAIT_TIMEOUT = 30000; // ms for a wait for a change: the server answers within 20 s (WAIT_LONGEST)
 const $ = (sel) => document.querySelector(sel);
 
 let view = null; // the last state from the server
@@ -25,6 +33,19 @@ function newId() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// `fetch` with a time limit for the whole answer, body included. Rejects when the limit passes or `controller`
+// is aborted. The body of a refusal (not ok) is `{}` when it isn't JSON.
+async function request(url, options, ms, controller = new AbortController()) {
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    const data = response.ok ? await response.json() : await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, data };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // `keep` leaves a question this phone has open (such as "End game, who won?"): for the sound switch.
 async function send(action, args = {}, keep = false) {
   if (busy || !view) return;
@@ -35,17 +56,13 @@ async function send(action, args = {}, keep = false) {
   try {
     for (let attempt = 0; ; attempt++) {
       try {
-        const response = await fetch("/api/command", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body,
-        });
+        const options = { method: "POST", headers: { "Content-Type": "application/json" }, body };
+        const response = await request("/api/command", options, SEND_TIMEOUT);
         if (!response.ok) {
-          const problem = await response.json().catch(() => ({}));
-          note(problem.detail || `The table PC said no (${response.status}).`);
+          note(response.data.detail || `The table PC said no (${response.status}).`);
           return;
         }
-        const answer = await response.json();
+        const answer = response.data;
         if (answer.conflict) note("Someone else changed it just now. Here's how it looks.");
         else if (answer.error) note(answer.error);
         if ((answer.ok || answer.conflict) && !keep) local = null;
@@ -65,13 +82,31 @@ async function send(action, args = {}, keep = false) {
   }
 }
 
+let wait = null; // the wait for a change on its way: { controller, dropped }
+
+// Resolves once the page is in front (at once if it is).
+function inFront() {
+  if (document.visibilityState !== "hidden") return Promise.resolve();
+  return new Promise((resolve) => {
+    const seen = () => {
+      if (document.visibilityState === "hidden") return;
+      document.removeEventListener("visibilitychange", seen);
+      resolve();
+    };
+    document.addEventListener("visibilitychange", seen);
+  });
+}
+
 async function follow() {
   for (;;) {
+    await inFront();
+    const current = { controller: new AbortController(), dropped: false };
+    wait = current;
     try {
       const after = view ? `?after=${view.version}&settings=${view.settings}` : "";
-      const response = await fetch(`/api/table${after}`, { cache: "no-store" });
+      const response = await request(`/api/table${after}`, { cache: "no-store" }, WAIT_TIMEOUT, current.controller);
       if (!response.ok) throw new Error(`status ${response.status}`);
-      const next = await response.json();
+      const next = response.data;
       if (started !== null && next.started !== started) {
         location.reload();
         return;
@@ -80,11 +115,26 @@ async function follow() {
       $("#offline").hidden = true;
       show(next);
     } catch {
+      if (current.dropped) continue; // dropped on purpose (see `again`): not a lost connection
       $("#offline").hidden = false;
       await sleep(1500);
+    } finally {
+      if (wait === current) wait = null;
     }
   }
 }
+
+// Drops the wait for a change, so `follow` asks again: at once when the page is in front (the connection the
+// old wait used may be gone after the phone slept), or once it is back in front when it went to the background.
+function again() {
+  if (wait === null) return;
+  wait.dropped = true;
+  wait.controller.abort();
+}
+
+document.addEventListener("visibilitychange", again);
+window.addEventListener("pageshow", (event) => event.persisted && again()); // back from the back-forward cache
+window.addEventListener("online", again);
 
 let waiting = false; // a redraw is waiting until the name field is left
 
